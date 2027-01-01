@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Render the tap formula from the three published archives."""
+import hashlib
+from pathlib import Path
+import re
+import sys
+
+tag = sys.argv[1]
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+    sys.exit("Expected vMAJOR.MINOR.PATCH")
+
+
+def archive(platform):
+    name = f"kerfplot-{platform}.tar.gz"
+    digest = hashlib.sha256((Path("dist") / name).read_bytes()).hexdigest()
+    return f'''url "https://github.com/svetzal/kerfplot/releases/download/{tag}/{name}"
+      sha256 "{digest}"'''
+
+
+print(f'''class Kerfplot < Formula
+  desc "Plan and preview CNC toolpaths for Snapmaker machines"
+  homepage "https://github.com/svetzal/kerfplot"
+  version "{tag[1:]}"
+  license "MIT"
+
+  on_macos do
+    depends_on arch: :arm64
+
+    on_arm do
+      {archive("darwin-arm64")}
+    end
+  end
+
+  on_linux do
+    on_arm do
+      {archive("linux-arm64")}
+    end
+
+    on_intel do
+      {archive("linux-amd64")}
+    end
+  end
+
+  def install
+    bin.install "kerfplot"
+  end
+
+  test do
+    assert_match "kerfplot #{{version}}", shell_output("#{{bin}}/kerfplot --version")
+    assert_match "snapmaker-a350-200w", shell_output("#{{bin}}/kerfplot capabilities --json")
+  end
+end''')

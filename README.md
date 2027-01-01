@@ -13,6 +13,21 @@ stock, clamps, cutter suitability or controller compatibility. Verify these
 independently. Export includes spindle start at P100. The SVG projects XY
 moves onto one plane and cannot prove clearance or simulate material removal.
 
+## Install
+
+Homebrew supports Apple Silicon Macs and Linux on ARM64 and AMD64.
+
+```sh
+brew install svetzal/tap/kerfplot
+kerfplot capabilities --json
+```
+
+Use `brew upgrade kerfplot` for updates. The
+[release archives](https://github.com/svetzal/kerfplot/releases) include
+SHA-256 checksums. For the examples below, clone the repository or
+download [face.json](https://vetzal.ca/kerfplot/face.json) into an
+`examples` directory.
+
 ## Try a preview
 
 With stable Rust and Cargo installed, run these commands in the checkout.

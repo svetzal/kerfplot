@@ -11,6 +11,21 @@ Kerfplot has no connection to the machine.
 
 ## Install
 
+Homebrew supports Apple Silicon Macs and Linux on ARM64 and AMD64.
+
+```sh
+brew install svetzal/tap/kerfplot
+kerfplot capabilities --json
+```
+
+Use `brew upgrade kerfplot` for updates. The
+[release archives](https://github.com/svetzal/kerfplot/releases) include
+SHA-256 checksums. For the examples below, clone the repository or
+download [face.json](https://vetzal.ca/kerfplot/face.json) into an
+`examples` directory.
+
+### Build from source
+
 Install stable Rust with [rustup](https://rustup.rs/), then run the following
 commands in a terminal. Keep the checkout for the sample files.
 

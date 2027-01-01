@@ -1,0 +1,15 @@
+#!/bin/sh
+# Package a locked release build. Native CI runners also exercise each binary.
+set -eu
+case "$1" in
+    aarch64-apple-darwin) platform=darwin-arm64 ;;
+    aarch64-unknown-linux-musl) platform=linux-arm64 ;;
+    x86_64-unknown-linux-musl) platform=linux-amd64 ;;
+    *) echo "Unsupported target: $1" >&2; exit 1 ;;
+esac
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+cargo build --locked --release -p kerfplot --target "$1"
+mkdir -p dist
+export COPYFILE_DISABLE=1
+tar -czf "dist/kerfplot-$platform.tar.gz" LICENSE -C "target/$1/release" kerfplot

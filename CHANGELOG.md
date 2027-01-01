@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.0
 
 - Port facing, drilling, rectangular grids, M4 recesses, slots and wasteboard
   surfacing from cnc-gen to a Rust planner.
