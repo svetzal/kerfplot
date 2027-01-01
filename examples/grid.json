@@ -1,0 +1,18 @@
+{
+  "operation": {
+    "kind": "grid",
+    "diameter": 5.0,
+    "columns": 3,
+    "rows": 2,
+    "pitch_x": 15.0,
+    "pitch_y": 15.0
+  },
+  "origin": "lower-left",
+  "depth": 1.0,
+  "tool_diameter": 3.175,
+  "step_down": 0.3,
+  "clearance": 5.0,
+  "feed": 400.0,
+  "entry_feed": 100.0,
+  "plunge_feed": 30.0
+}

@@ -1,0 +1,17 @@
+[package]
+name = "kerfplot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kerfplot-core.workspace = true
+kerfplot-output.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true

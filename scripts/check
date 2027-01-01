@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+jq -e '.gates | length > 0' .hone-gates.json >/dev/null
+jq -r '.gates[].command' .hone-gates.json | while IFS= read -r command; do
+    printf '\n%s\n' "$command"
+    sh -ec "$command"
+done

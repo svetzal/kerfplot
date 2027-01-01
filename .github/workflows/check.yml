@@ -1,0 +1,19 @@
+name: Rust checks
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup update stable && rustup default stable
+      - run: rustup component add clippy rustfmt llvm-tools-preview
+      - run: cargo install --locked cargo-audit cargo-deny cargo-llvm-cov
+      - run: scripts/check

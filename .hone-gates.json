@@ -1,0 +1,12 @@
+{
+  "gates": [
+    {"name":"format","command":"cargo fmt --all --check","required":true},
+    {"name":"lint","command":"cargo clippy --workspace --locked --all-targets --all-features -- -D warnings","required":true},
+    {"name":"test","command":"cargo test --workspace --all-features --locked","required":true},
+    {"name":"docs","command":"RUSTDOCFLAGS='-D warnings' cargo doc --workspace --locked --no-deps","required":true},
+    {"name":"build","command":"cargo build --workspace --release --locked","required":true},
+    {"name":"coverage","command":"cargo llvm-cov --workspace --locked --summary-only --fail-under-lines 80","required":true},
+    {"name":"deny","command":"cargo deny check","required":true},
+    {"name":"audit","command":"cargo audit","required":true}
+  ]
+}

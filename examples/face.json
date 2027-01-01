@@ -1,0 +1,16 @@
+{
+  "operation": {
+    "kind": "face",
+    "width": 60.0,
+    "length": 30.0,
+    "step_over": 2.0
+  },
+  "origin": "center",
+  "depth": 0.5,
+  "tool_diameter": 3.175,
+  "step_down": 1.0,
+  "clearance": 5.0,
+  "feed": 600.0,
+  "entry_feed": 300.0,
+  "plunge_feed": 30.0
+}

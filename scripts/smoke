@@ -1,0 +1,34 @@
+#!/bin/sh
+# On-demand integration check. Writes only to a fresh temporary directory.
+set -eu
+bin=${1:-kerfplot}
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+exercise() {
+    kind=$1
+    job="$dir/$kind.json"
+    "$bin" cnc "$@" --machine snapmaker-a350-200w --depth 2 --json > "$job"
+    jq -e --arg kind "$kind" '.operation.kind == $kind' "$job" >/dev/null
+    "$bin" job check - --json <"$job" | jq -e '.valid' >/dev/null
+    "$bin" job plan "$job" --json | jq -e '([.moves[].z] | min) == -2' >/dev/null
+    "$bin" job preview "$job" -o "$dir/$kind.svg" --apply
+    grep -q '<svg' "$dir/$kind.svg"
+    out="$dir/$kind.cnc"
+    "$bin" job export "$job" -o "$out"
+    test ! -e "$out"
+    "$bin" job export "$job" -o "$out" --apply
+    grep -q '^G1 .*Z-2.000 ' "$out"
+    test "$(tail -1 "$out")" = M5
+    printf 'preserve me\n' >"$out"
+    if "$bin" job export "$job" -o "$out" --apply 2>/dev/null; then exit 1; fi
+    test "$(cat "$out")" = "preserve me"
+    echo "OK $kind"
+}
+exercise face --origin center --width 20 --length 10
+exercise drill --diameter 5
+exercise grid --origin lower-left --columns 3 --rows 2 --pitch-x 12 --pitch-y 15 --diameter 5
+exercise slot --origin center --length 15 --axis vertical
+exercise m4 --countersink-depth 1
+exercise wasteboard --origin lower-left --width 60 --length 45
+if "$bin" cnc face --machine snapmaker-a350-50w --depth 1 --width 20 --length 10 --json >"$dir/error"; then exit 1; fi
+jq -e '.error.code == "invalid_arguments"' "$dir/error" >/dev/null
