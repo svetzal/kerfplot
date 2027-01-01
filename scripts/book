@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Build the guide from the current CLI and synthetic jobs."""
+import json
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+target = root / "target"
+subprocess.run(["cargo", "build", "--locked", "-p", "kerfplot", "--target-dir", target],
+               cwd=root, check=True)
+
+
+def cli(*args):
+    return subprocess.check_output([target / "debug/kerfplot", *args], cwd=root, text=True)
+
+
+def diagram(path, moves, project, title, labels):
+    lines = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 268">',
+             '<rect width="640" height="268" rx="12" fill="#f2f6fa"/>',
+             '<g font-family="sans-serif" fill="#172e46" font-size="16">',
+             f'<text x="24" y="33" font-weight="bold">{title}</text>']
+    for a, b in zip(moves, moves[1:]):
+        x, y = project(a)
+        u, v = project(b)
+        color = "#0068a8" if b["z"] < a["z"] else "#bd4c0b"
+        lines.append(f'<path d="M{x:.2f} {y:.2f}L{u:.2f} {v:.2f}" stroke="{color}" stroke-width="3" stroke-linecap="round"/>')
+    for x, y, label in labels:
+        lines.append(f'<text x="{x}" y="{y}">{label}</text>')
+    path.write_text("\n".join(lines + ["</g></svg>"]))
+
+
+with tempfile.TemporaryDirectory(dir=target) as tmp:
+    book = Path(tmp) / "book"
+    shutil.copytree(root / "book", book)
+    src = book / "src"
+    shutil.copy(root / "examples/face.json", src)
+    for kind in ("face", "grid"):
+        cli("job", "preview", f"examples/{kind}.json", "-o", src / f"{kind}.svg", "--apply")
+
+    commands = [shlex.split(line)[1:] for line in (src / "operations.md").read_text().splitlines()
+                if line.startswith("kerfplot cnc ")]
+    jobs = {args[1]: cli(*args, "--json") for args in commands}
+    if set(jobs) != set(json.loads(cli("capabilities", "--json"))["operations"]):
+        raise ValueError("Document each CNC operation")
+    slot = Path(tmp) / "slot.json"
+    slot.write_text(jobs["slot"])
+    ramp = json.loads(cli("job", "plan", slot, "--json"))["moves"][1:-1]
+    diagram(src / "ramp.svg", ramp, lambda m: (315+46*m["x"], 70-140*m["z"]),
+            "Slot · side view · Z exaggerated", [(25, 74, "Z 0"), (553, 144, "-0.5"), (25, 215, "-1"), (245, 243, "10 mm travel")])
+    face = json.loads(cli("job", "plan", "examples/face.json", "--json"))["moves"]
+    circle = []
+    for m in face[1:]:
+        if m["x"] == 30 and m["y"] == -15:
+            break
+        circle.append(m)
+    if not circle or circle[-1]["z"] != -0.5 or len(circle) == len(face)-1:
+        raise ValueError("Expected the complete entry before the first facing row")
+    diagram(src / "helix.svg", circle,
+            lambda m: (311+490*(m["x"]-29.6825), 82-88*(m["y"]+14.6825)-264*m["z"]),
+            "Facing · oblique view · Z exaggerated", [(93, 86, "Z 0"), (74, 165, "-0.3"), (74, 219, "-0.5")])
+    with (src / "reference.md").open("w") as ref:
+        print("# CLI reference\n", file=ref)
+        for args in [[], ["capabilities"], ["cnc"], *[["cnc", op] for op in jobs],
+                     ["job"], *[["job", op] for op in ("check", "plan", "preview", "export")]]:
+            print("## kerfplot", *args, file=ref)
+            print("\n```text\n" + cli(*args, "--help") + "```\n", file=ref)
+    subprocess.run(["mdbook", "build", book, "-d", target / "book"], check=True)

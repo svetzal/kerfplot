@@ -1,0 +1,10 @@
+[book]
+title = "Kerfplot workshop guide"
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/svetzal/kerfplot"
+site-url = "/kerfplot/"
+default-theme = "light"
+preferred-dark-theme = "navy"

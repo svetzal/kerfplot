@@ -15,5 +15,23 @@ jobs:
           persist-credentials: false
       - run: rustup update stable && rustup default stable
       - run: rustup component add clippy rustfmt llvm-tools-preview
-      - run: cargo install --locked cargo-audit cargo-deny cargo-llvm-cov
+      - run: cargo install --locked cargo-audit cargo-deny cargo-llvm-cov mdbook
       - run: scripts/check
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: target/book
+  publish:
+    needs: checks
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency: pages
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -1,5 +1,7 @@
 # Kerfplot
 
+[Workshop guide](https://vetzal.ca/kerfplot/) · [CLI reference](https://vetzal.ca/kerfplot/reference.html)
+
 Plan a cut offline, inspect its path and save a Snapmaker milling program.
 Kerfplot is an MIT-licensed Rust port of the workshop operations in
 [cnc-gen](https://github.com/svetzal/cnc-gen). It writes files only.
@@ -22,8 +24,9 @@ cargo run --locked -p kerfplot -- job preview examples/face.json -o face.svg --a
 ```
 
 For a checked local install, run `./install.sh` from a clean commit. It needs
-jq, rustfmt, Clippy, llvm-tools-preview, cargo-llvm-cov, cargo-deny and
-cargo-audit. Run `scripts/smoke` afterwards for an offline CLI exercise of
+jq, rustfmt, Clippy, llvm-tools-preview, cargo-llvm-cov, cargo-deny,
+cargo-audit, Python 3.9+ and mdBook 0.5. Run `scripts/book` to build the
+guide at `target/book/index.html`. Run `scripts/smoke` afterwards for an offline CLI exercise of
 all six operations. It writes to a temporary folder and cleans up after itself.
 
 ## Draft a job
