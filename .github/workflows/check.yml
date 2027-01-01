@@ -35,3 +35,82 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+
+  package:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and test the archived CLI
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add "$TARGET"
+          scripts/package "$TARGET"
+          mkdir extracted
+          tar -xzf dist/*.tar.gz -C extracted
+          test "$(extracted/kerfplot --version)" = "kerfplot ${GITHUB_REF_NAME#v}"
+          scripts/smoke extracted/kerfplot
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kerfplot-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [checks, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: kerfplot-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kerfplot-*
+          path: dist
+          merge-multiple: true
+      - name: Prepare checksums and formula
+        run: |
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+          scripts/formula "$GITHUB_REF_NAME" > kerfplot.rb
+          ruby -c kerfplot.rb
+      - uses: actions/checkout@v7
+        with:
+          repository: svetzal/homebrew-tap
+          ref: main
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
+      - name: Publish release and update the tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(awk -F'"' '/^  version / {print $2}' tap/Formula/kerfplot.rb)
+          version=${GITHUB_REF_NAME#v}
+          test -n "$current"
+          test "$(printf '%s\n' "$current" "$version" | sort -V | tail -1)" = "$version"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Kerfplot $GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS
+          cp kerfplot.rb tap/Formula/
+          cd tap
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/kerfplot.rb
+          git commit -m "Update Kerfplot to $GITHUB_REF_NAME"
+          git push origin HEAD:main

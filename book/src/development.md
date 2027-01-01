@@ -33,3 +33,14 @@ guide through GitHub Pages.
 
 See the [project plan](https://github.com/svetzal/kerfplot/blob/main/PLAN.md)
 for proposed laser and desktop work.
+
+## Publish a release
+
+Update the workspace version, lockfile and changelog. Run the gates and
+push main. Tag that commit with the matching stable version (for example,
+`v0.1.1`) and push the tag. Each native runner extracts its archive,
+checks the CLI version against the tag and runs the smoke suite.
+The Linux builds use musl. After all checks pass, the release job publishes
+the archives and SHA256SUMS, then updates the Homebrew formula on main
+using the tap's dedicated deploy key. Check both repositories if the
+release succeeds but the tap push fails. Preserve published archives.
