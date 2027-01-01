@@ -16,15 +16,14 @@ message identifies both files.
 
 The inspector opens in **3D**. Drag to orbit, Shift-drag to pan and
 scroll to zoom around the pointer. **Fit view** centres the path at the
-current angle. **Reset** restores the original camera and scale.
+current angle. **Reset** restores the original camera and zoom.
 The grid lies at Z zero. The cross marks work zero in the full view.
 
 For a bore, select **Isolate current cut**. This follows one continuous
 sequence of feed moves between rapids. Scrub through the job to inspect
 successive rings or holes. Tilt the view close to horizontal to see
-each descending turn and the level finishing pass. Increase **Z scale**
-to spread shallow turns apart. Only 1× shows the same scale on all axes.
-The job, position readout and exported coordinates remain unchanged.
+each descending turn and the level finishing pass. The 3D view uses the same
+scale for X, Y and Z. Zoom in to inspect closely spaced turns.
 
 Choose **Top** for the cutter footprint across the whole job. Drag to pan.
 Sweep dimensions include the cutter radius on both sides.

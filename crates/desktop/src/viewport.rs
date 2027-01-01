@@ -11,7 +11,6 @@ pub struct View {
     top: bool,
     yaw: f32,
     elevation: f32,
-    stretch: f32,
     isolate: bool,
 }
 impl Default for View {
@@ -22,7 +21,6 @@ impl Default for View {
             top: false,
             yaw: 0.48,
             elevation: 0.48,
-            stretch: 1.,
             isolate: false,
         }
     }
@@ -56,12 +54,6 @@ impl View {
                     self.fit();
                 }
                 ui.separator();
-                ui.label("Z scale");
-                ui.add(
-                    Slider::new(&mut self.stretch, 1.0..=10.0)
-                        .step_by(0.5)
-                        .suffix("×"),
-                );
                 ui.weak("Drag to orbit   /   Shift-drag to pan   /   Scroll to zoom");
             }
         });
@@ -82,7 +74,6 @@ struct Camera {
     right: Vec2,
     down: Vec2,
     up: f32,
-    stretch: f32,
 }
 
 impl Camera {
@@ -92,7 +83,6 @@ impl Camera {
                 right: Vec2::X,
                 down: Vec2::Y,
                 up: 0.,
-                stretch: 1.,
             };
         }
         let (sin, cos) = view.yaw.sin_cos();
@@ -101,19 +91,17 @@ impl Camera {
             right: vec2(cos, sin),
             down: vec2(-sin, cos) * rise,
             up: run,
-            stretch: view.stretch,
         }
     }
     fn project(&self, pos: Pos2, z: f32) -> Pos2 {
         pos2(
             self.right.dot(pos.to_vec2()),
-            self.down.dot(pos.to_vec2()) - z * self.stretch * self.up,
+            self.down.dot(pos.to_vec2()) - z * self.up,
         )
     }
     fn depth(&self, m: &Motion) -> f32 {
         let forward = vec2(-self.right.y, self.right.x);
-        forward.dot(point(m).to_vec2()) * self.up
-            + m.z as f32 * self.stretch * self.down.dot(forward)
+        forward.dot(point(m).to_vec2()) * self.up + m.z as f32 * self.down.dot(forward)
     }
 }
 
@@ -251,7 +239,7 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
         for (axis, pos, z, color) in [
             ("X", Pos2::new(1., 0.), 0., Color32::LIGHT_RED),
             ("Y", pos2(0., -1.), 0., TEAL),
-            ("Z", Pos2::ZERO, 1. / view.stretch, GOLD),
+            ("Z", Pos2::ZERO, 1., GOLD),
         ] {
             let v = camera.project(pos, z).to_vec2();
             p.line_segment([base, base + v * 29.], (2., color));
@@ -376,8 +364,11 @@ mod tests {
         };
         let rise = height(&view);
         assert!(rise > 0.);
-        view.stretch = 4.;
-        assert!((height(&view) - 4. * rise).abs() < 0.00001);
+        // Edge-on, the 0.3 mm pitch must span the same distance as 0.3 mm in X.
+        view.elevation = 0.;
+        view.yaw = 0.;
+        let width = Camera::new(&view).project(pos2(0.3, 0.), 0.).x;
+        assert!((height(&view) - width).abs() < 0.00001);
         view.top = true;
         assert_eq!(height(&view), 0.);
         assert_eq!(next.z, -0.3);

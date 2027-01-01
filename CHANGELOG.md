@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Inspect saved jobs in the read-only desktop viewer with 3D orbit,
-  cut isolation, adjustable Z scale, top view and movement playback.
+  cut isolation, top view and movement playback.
 
 - Clear wide bores, grids and M4 recesses with overlapping helical passes.
   Use `--step-over` to set the radial increment.
