@@ -53,15 +53,43 @@ Use `kerfplot cnc <operation> --help` for options.
 
 | Operation | Interpretation |
 | --- | --- |
-| face, wasteboard | Width and length describe the tool-centre rectangle. The cutter extends a radius beyond it. Choose center or lower-left explicitly. Rows run right to left and plunge vertically. |
-| drill | Single hole centred at work zero. Equal tool and hole diameters produce a direct plunge. Larger holes use a segmented helix up to twice the tool diameter. |
+| face, wasteboard | Width and length describe the tool-centre rectangle. The cutter extends a radius beyond it. Choose center or lower-left explicitly. Each layer starts with a helix. Rows cut right to left. |
+| drill | Single hole centred at work zero. Helical holes must be wider than the cutter and at most twice its diameter. |
 | grid | Choose the centre of the array or the lower-left hole as zero. See [grid example](examples/grid.json). |
 | m4 | 4.75 mm shaft with a flat head recess. The historical countersink name does not imply a tapered surface. Specify recess depth from the top. |
-| slot | Length is cutter-centre travel along the selected axis. The cutter adds a radius at both ends. |
+| slot | Ramp along the slot. Length is cutter-centre travel along the selected axis. The cutter adds a radius at both ends. |
 
-The planner requires a plunge-capable tool for vertical entries. Unlike the
-legacy facing default it does not bore an entry helix. Helical step-down is
-per revolution. G-code uses three decimal places. The program assumes
+## Entry and migration from cnc-gen
+
+Jobs without an entry field use `--entry auto`. The CLI writes the resolved
+strategy to JSON. Regenerate any programs exported by the initial port.
+Previously exported G-code still contains its original moves.
+
+- Face and wasteboard use cnc-gen's entry radius of 10% of cutter diameter.
+  The centre is inset at the lower right to keep the circle inside the
+  tool-centre rectangle. Set `--helix-pitch` (default 0.3 mm per turn)
+  separately from `--step-down` (default 1 mm per layer). Each layer ends
+  its descent with a level turn. The cutter retraces each cleared row at
+  depth before stepping over. It crosses the finished layer at cutting
+  feed to start the next helix. Measure the board and specify its size.
+- Drill, grid and both M4 cuts use `--step-down` as pitch (default 0.3 mm).
+  All helices use 64 straight segments per turn. Grid visits each column
+  in increasing Y order. M4 recess diameter defaults to 8 mm. Subtract
+  cnc-gen's shaft height from total depth to get `--countersink-depth`.
+- Slots replace the old vertical step with a ramp limited to 1 mm of drop
+  per 20 mm of travel before rounding. Short slots reverse as needed.
+  A full level pass finishes each layer. Use center for the old slot datum.
+- Vertical cutting requires both `--entry plunge` and `--plunge-capable`
+  (JSON `"entry": "plunge"` and `"plunge_capable": true`). This is an
+  operator assertion. A tool-sized hole has no room for a helix. Kerfplot
+  rejects an entry that cannot fit. It never switches to plunge on its own.
+
+The vertical approach stops at Z zero with the default strategies.
+It uses plunge feed (30 mm/min by default). The old separate step-down
+feed is absent. Entry feed controls helices, ramps, the first facing row
+and lateral step-overs. Check pitch, ramp slope and feeds for your setup.
+
+G-code uses three decimal places. The program assumes
 the operator has set work zero and established a clear approach. It ends
 retracted at the last XY position, with the spindle off.
 

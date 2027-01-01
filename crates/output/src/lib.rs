@@ -62,6 +62,18 @@ fn checked(plan: &Plan) -> Result<Vec<Motion>, String> {
             if i == 0 || i + 1 == plan.moves.len() {
                 return Err("Start and end at clearance with a rapid".into());
             }
+            let prev = moves[i - 1];
+            if next.z < 0.
+                && next.z < prev.z
+                && next.x == prev.x
+                && next.y == prev.y
+                && !(job.entry == kerfplot_core::Entry::Plunge && job.plunge_capable)
+            {
+                return Err(format!(
+                    "vertical cutting descent at move {} at output precision",
+                    i + 1
+                ));
+            }
             reached_depth |= next.z == -depth;
         }
         moves.push(next);
@@ -77,7 +89,8 @@ fn checked(plan: &Plan) -> Result<Vec<Motion>, String> {
 /// ```
 /// use kerfplot_core::{Job,Operation,Origin,plan};
 /// let job=Job{operation:Operation::Drill{diameter:5.},origin:Origin::Center,
-/// depth:1.,step_down:1.,clearance:5.,tool_diameter:3.,feed:300.,entry_feed:100.,plunge_feed:30.};
+/// depth:1.,step_down:1.,clearance:5.,tool_diameter:3.,feed:300.,entry_feed:100.,plunge_feed:30.,
+/// entry: Default::default(), plunge_capable:false};
 /// let mut path=plan(job)?;
 /// path.moves.clear();
 /// assert!(kerfplot_output::validate(&path).is_err());
@@ -94,7 +107,8 @@ pub fn validate(plan: &Plan) -> Result<(), String> {
 /// use kerfplot_core::{Axis,Job,Operation,Origin,plan};
 /// let job=Job{operation:Operation::Slot{length:10.,axis:Axis::Horizontal},
 /// origin:Origin::Center,depth:1.,step_down:1.,clearance:5.,tool_diameter:3.,
-/// feed:300.,entry_feed:100.,plunge_feed:30.};
+/// feed:300.,entry_feed:100.,plunge_feed:30.,
+/// entry: Default::default(), plunge_capable:false};
 /// let program=kerfplot_output::gcode(&plan(job)?)?;
 /// assert!(program.ends_with("M5\n"));
 /// # Ok::<(), String>(())

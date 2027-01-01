@@ -22,6 +22,8 @@ pub enum Operation {
         width: f64,
         length: f64,
         step_over: f64,
+        #[serde(default = "default_pitch")]
+        helix_pitch: f64,
     },
     Drill {
         diameter: f64,
@@ -45,7 +47,19 @@ pub enum Operation {
         width: f64,
         length: f64,
         step_over: f64,
+        #[serde(default = "default_pitch")]
+        helix_pitch: f64,
     },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Entry {
+    #[default]
+    Auto,
+    Helix,
+    Ramp,
+    Plunge,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -60,6 +74,10 @@ pub struct Job {
     pub feed: f64,
     pub entry_feed: f64,
     pub plunge_feed: f64,
+    #[serde(default)]
+    pub entry: Entry,
+    #[serde(default)]
+    pub plunge_capable: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -79,6 +97,10 @@ pub struct Plan {
 const MAX_MOVES: usize = 200_000;
 const M4_SHAFT: f64 = 4.75;
 const SEGMENTS: u32 = 64;
+
+pub const fn default_pitch() -> f64 {
+    0.3
+}
 
 fn dimension(name: &str, value: f64) -> Result<(), String> {
     if !(0.001..=1_000_000.).contains(&value) {
@@ -100,12 +122,13 @@ fn dimension(name: &str, value: f64) -> Result<(), String> {
 /// let plan = plan(Job {
 ///     operation: Operation::Drill { diameter: 5.0 }, origin: Origin::Center,
 ///     depth: 2.0, tool_diameter: 3.175, step_down: 0.3, clearance: 5.0,
+///     entry: Default::default(), plunge_capable: false,
 ///     feed: 400.0, entry_feed: 100.0, plunge_feed: 30.0,
 /// })?;
 /// assert_eq!(plan.moves.last().unwrap().z, 5.0);
 /// # Ok::<(), String>(())
 /// ```
-pub fn plan(job: Job) -> Result<Plan, String> {
+pub fn plan(mut job: Job) -> Result<Plan, String> {
     for (name, value) in [
         ("depth", job.depth),
         ("tool diameter", job.tool_diameter),
@@ -117,6 +140,23 @@ pub fn plan(job: Job) -> Result<Plan, String> {
     ] {
         dimension(name, value)?;
     }
+    let default_entry = match job.operation {
+        Operation::Slot { .. } => Entry::Ramp,
+        _ => Entry::Helix,
+    };
+    match job.entry {
+        Entry::Auto => job.entry = default_entry,
+        Entry::Plunge if !job.plunge_capable => {
+            return Err("plunge entry requires a plunge-capable cutter (--plunge-capable)".into());
+        }
+        Entry::Plunge => (),
+        entry if entry != default_entry => {
+            return Err(
+                "ramp entry requires a slot and a tool-width slot cannot fit a helix".into(),
+            );
+        }
+        _ => (),
+    }
     let mut path = Plan {
         job,
         moves: Vec::new(),
@@ -126,12 +166,15 @@ pub fn plan(job: Job) -> Result<Plan, String> {
             width,
             length,
             step_over,
+            helix_pitch,
         }
         | Operation::Wasteboard {
             width,
             length,
             step_over,
+            helix_pitch,
         } => {
+            dimension("helix pitch", helix_pitch)?;
             dimension("width", width)?;
             dimension("length", length)?;
             dimension("step over", step_over)?;
@@ -141,23 +184,41 @@ pub fn plan(job: Job) -> Result<Plan, String> {
             let left = job.origin.start(width);
             let right = left + width;
             let bottom = job.origin.start(length);
-            for depth in passes(job.depth, job.step_down) {
-                for (row, offset) in std::iter::once(0.)
-                    .chain(passes(length, step_over))
-                    .enumerate()
-                {
-                    let y = bottom + offset;
-                    path.rapid(right, y)?;
-                    path.cut(right, y, -depth, job.plunge_feed)?;
-                    path.cut(
-                        left,
-                        y,
-                        -depth,
-                        if row == 0 { job.entry_feed } else { job.feed },
-                    )?;
-                    path.rapid(left, y)?;
+            // Inset cnc-gen's 1.2-diameter entry to keep the tool centre inside the job.
+            let r = job.tool_diameter * 0.1;
+            let (x, y) = if job.entry == Entry::Helix {
+                if width.min(length) < 2. * r {
+                    return Err("facing rectangle cannot fit the entry helix".into());
                 }
+                (right - 2. * r, bottom + r)
+            } else {
+                (right, bottom)
+            };
+            path.rapid(x, y)?;
+            path.cut(x, y, 0., job.plunge_feed)?;
+            let mut previous = 0.;
+            for depth in passes(job.depth, job.step_down) {
+                if previous > 0. {
+                    path.cut(x, y, -previous, job.feed)?;
+                }
+                if job.entry == Entry::Helix {
+                    path.helix(right - r, y, r, previous, depth, helix_pitch)?;
+                    path.cut(right, bottom, -depth, job.entry_feed)?;
+                } else {
+                    path.cut(right, bottom, -depth, job.plunge_feed)?;
+                }
+                path.cut(left, bottom, -depth, job.entry_feed)?;
+                let mut last = bottom;
+                for offset in passes(length, step_over) {
+                    // Retrace the cleared row before stepping over at cutting depth.
+                    path.cut(right, last, -depth, job.feed)?;
+                    last = bottom + offset;
+                    path.cut(right, last, -depth, job.entry_feed)?;
+                    path.cut(left, last, -depth, job.feed)?;
+                }
+                previous = depth;
             }
+            path.rapid(left, bottom + length)?;
         }
         Operation::Slot { length, axis } => {
             dimension("slot length", length)?;
@@ -166,14 +227,31 @@ pub fn plan(job: Job) -> Result<Plan, String> {
                 Axis::Horizontal => (pos, 0.),
                 Axis::Vertical => (0., pos),
             };
-            let (x, y) = point(start);
-            let (end_x, end_y) = point(start + length);
+            let mut here = point(start);
+            let mut there = point(start + length);
+            path.rapid(here.0, here.1)?;
+            path.cut(here.0, here.1, 0., job.plunge_feed)?;
+            let mut previous = 0.;
             for depth in passes(job.depth, job.step_down) {
-                path.rapid(x, y)?;
-                path.cut(x, y, -depth, job.plunge_feed)?;
-                path.cut(end_x, end_y, -depth, job.feed)?;
-                path.rapid(end_x, end_y)?;
+                if job.entry == Entry::Ramp {
+                    // Limit the drop to 1 mm per 20 mm of centre travel.
+                    for drop in passes(depth - previous, length / 20.) {
+                        std::mem::swap(&mut here, &mut there);
+                        path.cut(
+                            here.0,
+                            here.1,
+                            -(previous + drop).min(depth),
+                            job.entry_feed,
+                        )?;
+                    }
+                } else {
+                    path.cut(here.0, here.1, -depth, job.plunge_feed)?;
+                }
+                std::mem::swap(&mut here, &mut there);
+                path.cut(here.0, here.1, -depth, job.feed)?;
+                previous = depth;
             }
+            path.rapid(here.0, here.1)?;
         }
         Operation::Drill { diameter } => {
             job.check_hole(diameter)?;
@@ -218,8 +296,8 @@ pub fn plan(job: Job) -> Result<Plan, String> {
             if width.max(length) + radius > 1_000_000. {
                 return Err("grid span plus tool-centre offset exceeds 1000000 mm".into());
             }
-            for row in 0..rows {
-                for column in 0..columns {
+            for column in 0..columns {
+                for row in 0..rows {
                     path.bore(
                         job.origin.start(width) + f64::from(column) * pitch_x,
                         job.origin.start(length) + f64::from(row) * pitch_y,
@@ -306,30 +384,57 @@ impl Plan {
         let job = self.job;
         let radius = (diameter - job.tool_diameter) / 2.;
         self.rapid(x - radius, y)?;
-        if radius == 0. {
+        self.cut(x - radius, y, 0., job.plunge_feed)?;
+        if job.entry == Entry::Plunge {
             for pass in passes(depth, job.step_down) {
-                self.cut(x, y, -pass, job.plunge_feed)?;
+                self.cut(x - radius, y, -pass, job.plunge_feed)?;
+                if radius > 0. {
+                    self.turn(x, y, radius, pass, pass)?;
+                }
+            }
+            if radius > 0. {
+                self.cut(x, y, -depth, job.entry_feed)?;
             }
         } else {
-            self.cut(x - radius, y, 0., job.plunge_feed)?;
-            let mut previous = 0.;
-            // Follow the descent with a full revolution to finish the bottom.
-            for pass in passes(depth, job.step_down).chain(std::iter::once(depth)) {
-                for i in 1..=SEGMENTS {
-                    let fraction = f64::from(i) / f64::from(SEGMENTS);
-                    let (sin, cos) = (std::f64::consts::TAU * fraction).sin_cos();
-                    let z = if i == SEGMENTS {
-                        pass
-                    } else {
-                        previous + (pass - previous) * fraction
-                    };
-                    self.cut(x - radius * cos, y + radius * sin, -z, job.entry_feed)?;
-                }
-                previous = pass;
+            if radius == 0. {
+                return Err("helix requires a hole wider than the cutter".into());
             }
-            self.cut(x, y, -depth, job.entry_feed)?;
+            self.helix(x, y, radius, 0., depth, job.step_down)?;
         }
         self.rapid(x, y)
+    }
+
+    fn helix(
+        &mut self,
+        x: f64,
+        y: f64,
+        radius: f64,
+        start: f64,
+        depth: f64,
+        pitch: f64,
+    ) -> Result<(), String> {
+        let mut previous = start;
+        for drop in passes(depth - start, pitch) {
+            let pass = (start + drop).min(depth);
+            self.turn(x, y, radius, previous, pass)?;
+            previous = pass;
+        }
+        self.turn(x, y, radius, depth, depth)?;
+        self.cut(x, y, -depth, self.job.entry_feed)
+    }
+
+    fn turn(&mut self, x: f64, y: f64, radius: f64, start: f64, end: f64) -> Result<(), String> {
+        for i in 1..=SEGMENTS {
+            let fraction = f64::from(i) / f64::from(SEGMENTS);
+            let (sin, cos) = (std::f64::consts::TAU * fraction).sin_cos();
+            let z = if i == SEGMENTS {
+                end
+            } else {
+                start + (end - start) * fraction
+            };
+            self.cut(x - radius * cos, y + radius * sin, -z, self.job.entry_feed)?;
+        }
+        Ok(())
     }
 }
 

@@ -14,5 +14,7 @@
   "clearance": 5.0,
   "feed": 400.0,
   "entry_feed": 100.0,
-  "plunge_feed": 30.0
+  "plunge_feed": 30.0,
+  "entry": "helix",
+  "plunge_capable": false
 }

@@ -3,7 +3,8 @@
     "kind": "face",
     "width": 60.0,
     "length": 30.0,
-    "step_over": 2.0
+    "step_over": 2.0,
+    "helix_pitch": 0.3
   },
   "origin": "center",
   "depth": 0.5,
@@ -12,5 +13,7 @@
   "clearance": 5.0,
   "feed": 600.0,
   "entry_feed": 300.0,
-  "plunge_feed": 30.0
+  "plunge_feed": 30.0,
+  "entry": "helix",
+  "plunge_capable": false
 }

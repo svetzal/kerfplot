@@ -13,6 +13,8 @@ fn slot() -> Plan {
         tool_diameter: 3.,
         feed: 300.,
         entry_feed: 100.,
+        entry: kerfplot_core::Entry::Plunge,
+        plunge_capable: true,
         plunge_feed: 30.,
     };
     let motion = |x, z, feed| Motion { x, y: 0., z, feed };
@@ -66,4 +68,17 @@ fn reject_unsafe_plans() {
         assert!(gcode(&p).is_err());
         assert!(svg(&p).is_err());
     }
+}
+
+#[test]
+fn rounded_descent_needs_explicit_permission() {
+    let mut p = slot();
+    p.moves[1].x += 0.0001;
+    p.job.plunge_capable = false;
+    assert!(gcode(&p).is_err());
+    p.job.plunge_capable = true;
+    p.job.entry = kerfplot_core::Entry::Ramp;
+    assert!(validate(&p).is_err());
+    assert!(svg(&p).is_err());
+    assert!(gcode(&p).is_err());
 }

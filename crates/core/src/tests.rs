@@ -10,6 +10,8 @@ fn job(operation: Operation) -> Job {
         clearance: 5.,
         feed: 400.,
         entry_feed: 100.,
+        entry: Entry::Auto,
+        plunge_capable: false,
         plunge_feed: 30.,
     }
 }
@@ -22,6 +24,9 @@ fn movements(job: Job) -> Vec<Motion> {
     for (i, m) in moves.iter().enumerate() {
         assert!(m.x.is_finite() && m.y.is_finite());
         assert!((-job.depth..=job.clearance).contains(&m.z));
+        if i > 0 && m.z < 0. && m.z < moves[i - 1].z && job.entry != Entry::Plunge {
+            assert_ne!((m.x, m.y), (moves[i - 1].x, moves[i - 1].y));
+        }
         if m.feed.is_none() {
             assert_eq!(m.z, job.clearance);
             if i > 0 && moves[i - 1].z < job.clearance {
@@ -37,6 +42,7 @@ fn face_covers_both_edges_and_finishes_partial_steps() {
     let moves = movements(job(Operation::Face {
         width: 10.,
         length: 5.,
+        helix_pitch: default_pitch(),
         step_over: 2.,
     }));
     let cuts: Vec<_> = moves
@@ -53,7 +59,8 @@ fn face_covers_both_edges_and_finishes_partial_steps() {
             (2.5, Some(400.))
         ]
     );
-    assert_eq!(moves[0].x, 5.);
+    assert!(moves.iter().any(|m| (m.x, m.y, m.z) == (5., -2.5, -2.5)));
+    assert!(moves.iter().all(|m| m.x.abs() <= 5. && m.y.abs() <= 2.5));
 }
 
 #[test]
@@ -64,10 +71,11 @@ fn wasteboard_preserves_corner_origin_and_exact_step_depth() {
         ..job(Operation::Wasteboard {
             width: 20.,
             length: 8.,
+            helix_pitch: default_pitch(),
             step_over: 2.,
         })
     });
-    assert_eq!((moves[0].x, moves[0].y), (20., 0.));
+    assert!(moves.iter().any(|m| (m.x, m.y, m.z) == (20., 0., -2.)));
     assert!(moves.iter().any(|m| (m.x, m.y, m.z) == (0., 8., -2.)));
     assert!(moves.iter().all(|m| m.x >= 0. && m.y >= 0.));
 }
@@ -82,17 +90,18 @@ fn slot_length_measures_centre_travel_on_the_selected_axis() {
             origin,
             ..job(Operation::Slot { length: 10., axis })
         });
-        let plunges: Vec<_> = moves
-            .iter()
-            .filter(|m| m.feed == Some(30.))
-            .map(|m| (m.x, m.y, m.z))
-            .collect();
-        assert_eq!(plunges, [-1., -2., -2.5].map(|z| (from.0, from.1, z)));
-        assert!(
-            moves
-                .iter()
-                .any(|m| (m.x, m.y) == to && m.z == -2.5 && m.feed == Some(400.))
-        );
+        for pair in moves.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if b.z < 0. && b.z < a.z {
+                assert_eq!(b.feed, Some(100.));
+                assert!(a.z - b.z <= 0.5);
+            }
+        }
+        for depth in [-1., -2., -2.5] {
+            for end in [from, to] {
+                assert!(moves.iter().any(|m| (m.x, m.y) == end && m.z == depth));
+            }
+        }
     }
 }
 
@@ -132,7 +141,7 @@ fn m4_recess_is_shallower_than_the_shaft() {
 
 fn grid(columns: u32, rows: u32, pitch_x: f64) -> Operation {
     Operation::Grid {
-        diameter: 3.,
+        diameter: 4.,
         columns,
         rows,
         pitch_x,
@@ -145,6 +154,9 @@ fn grid_of_tool_sized_holes_plunges_at_each_centre() {
     for (origin, left, bottom) in [(Origin::Center, -10., -4.), (Origin::LowerLeft, 0., 0.)] {
         let moves = movements(Job {
             origin,
+            tool_diameter: 4.,
+            entry: Entry::Plunge,
+            plunge_capable: true,
             ..job(grid(3, 2, 10.))
         });
         let holes: Vec<_> = moves
@@ -181,6 +193,7 @@ fn invalid_geometry_or_rates_never_produce_partial_plans() {
         Operation::Face {
             width: 1.,
             length: 5.,
+            helix_pitch: default_pitch(),
             step_over: 3.,
         },
         grid(0, 2, 10.),
@@ -250,4 +263,114 @@ fn decimal_step_down_does_not_repeat_the_last_cut() {
         })
     });
     assert_eq!(cuts.iter().filter(|m| m.feed == Some(400.)).count(), 7);
+}
+
+#[test]
+fn facing_enters_each_layer_on_the_inset_circle() {
+    for op in [
+        Operation::Face {
+            width: 10.,
+            length: 6.,
+            helix_pitch: default_pitch(),
+            step_over: 2.,
+        },
+        Operation::Wasteboard {
+            width: 10.,
+            length: 6.,
+            helix_pitch: default_pitch(),
+            step_over: 2.,
+        },
+    ] {
+        let moves = movements(job(op));
+        let mut drop = 0.;
+        for pair in moves.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if b.z < 0. && b.z < a.z {
+                assert!(((b.x - 4.7).hypot(b.y + 2.7) - 0.3).abs() < 1e-10);
+                assert!(a.z - b.z <= 0.3 / 64. + 1e-12);
+                drop += a.z - b.z;
+            }
+        }
+        assert!((drop - 2.5).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn entry_never_falls_back_to_plunging() {
+    for op in [
+        Operation::Drill { diameter: 3. },
+        Operation::Face {
+            width: 0.5,
+            length: 2.,
+            helix_pitch: default_pitch(),
+            step_over: 1.,
+        },
+        Operation::Wasteboard {
+            width: 2.,
+            length: 0.5,
+            helix_pitch: default_pitch(),
+            step_over: 1.,
+        },
+    ] {
+        assert!(plan(job(op)).is_err());
+        assert!(
+            plan(Job {
+                plunge_capable: true,
+                ..job(op)
+            })
+            .is_err()
+        );
+        assert!(
+            plan(Job {
+                entry: Entry::Plunge,
+                ..job(op)
+            })
+            .is_err()
+        );
+        movements(Job {
+            entry: Entry::Plunge,
+            plunge_capable: true,
+            ..job(op)
+        });
+    }
+    assert!(
+        plan(Job {
+            entry: Entry::Ramp,
+            ..job(grid(2, 2, 10.))
+        })
+        .is_err()
+    );
+    assert!(
+        plan(Job {
+            entry: Entry::Helix,
+            ..job(Operation::Slot {
+                length: 10.,
+                axis: Axis::Vertical
+            })
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn explicit_plunge_still_finishes_each_bore_layer() {
+    let moves = movements(Job {
+        entry: Entry::Plunge,
+        plunge_capable: true,
+        ..job(Operation::Drill { diameter: 5. })
+    });
+    for z in [-1., -2., -2.5] {
+        assert!(moves.iter().any(|m| m.z == z && m.x == 1.));
+    }
+}
+
+#[test]
+fn grid_visits_each_column_in_cnc_gen_order() {
+    let moves = movements(job(grid(2, 2, 10.)));
+    let centres: Vec<_> = moves
+        .windows(2)
+        .filter(|m| m[0].z == -2.5 && m[1].feed.is_none())
+        .map(|m| (m[0].x, m[0].y))
+        .collect();
+    assert_eq!(centres, [(-5., -4.), (-5., 4.), (5., -4.), (5., 4.)]);
 }

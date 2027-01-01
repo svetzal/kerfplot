@@ -1,6 +1,6 @@
 //! Resolve workshop presets once, so saved jobs carry their own feed rates.
 use clap::{Args, Subcommand, ValueEnum};
-use kerfplot_core::{Axis, Job, Operation, Origin};
+use kerfplot_core::{Axis, Entry, Job, Operation, Origin};
 
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Machine {
@@ -42,6 +42,12 @@ pub struct Setup {
     /// Override entry feed (mm/min).
     #[arg(long)]
     entry_feed: Option<f64>,
+    /// Auto selects a ramp for slots and a helix elsewhere.
+    #[arg(long,default_value="auto",value_parser=["auto","helix","ramp","plunge"])]
+    entry: String,
+    /// Confirm the cutter supports vertical cutting. Required for --entry plunge.
+    #[arg(long)]
+    plunge_capable: bool,
     /// Plunge feed (mm/min).
     #[arg(long, default_value = "30")]
     plunge_feed: f64,
@@ -56,7 +62,9 @@ impl Setup {
             depth: self.depth,
             tool_diameter: self.tool_diameter,
             step_down: self.step_down.unwrap_or(match operation {
-                Operation::Drill { .. } | Operation::Grid { .. } | Operation::M4 { .. } => 0.3,
+                Operation::Drill { .. } | Operation::Grid { .. } | Operation::M4 { .. } => {
+                    kerfplot_core::default_pitch()
+                }
                 Operation::Face { .. } | Operation::Wasteboard { .. } | Operation::Slot { .. } => {
                     1.0
                 }
@@ -64,6 +72,13 @@ impl Setup {
             clearance: self.clearance,
             feed: self.feed.unwrap_or(feed),
             entry_feed: self.entry_feed.unwrap_or(entry),
+            entry: match self.entry.as_str() {
+                "plunge" => Entry::Plunge,
+                "helix" => Entry::Helix,
+                "ramp" => Entry::Ramp,
+                _ => Entry::Auto,
+            },
+            plunge_capable: self.plunge_capable,
             plunge_feed: self.plunge_feed,
         }
     }
@@ -98,6 +113,9 @@ pub struct Area {
     /// Distance between adjacent passes (mm).
     #[arg(long, default_value = "1")]
     step_over: f64,
+    /// Maximum descent per facing helix revolution (mm), independent of layer depth.
+    #[arg(long,default_value_t=kerfplot_core::default_pitch())]
+    helix_pitch: f64,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -174,12 +192,14 @@ impl Cut {
                 width,
                 length,
                 step_over,
+                helix_pitch,
             }) => setup.resolve(
                 origin.into(),
                 Operation::Face {
                     width,
                     length,
                     step_over,
+                    helix_pitch,
                 },
             ),
             Self::Wasteboard(Area {
@@ -188,12 +208,14 @@ impl Cut {
                 width,
                 length,
                 step_over,
+                helix_pitch,
             }) => setup.resolve(
                 origin.into(),
                 Operation::Wasteboard {
                     width,
                     length,
                     step_over,
+                    helix_pitch,
                 },
             ),
             Self::Drill { setup, diameter } => {

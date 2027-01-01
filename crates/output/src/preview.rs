@@ -8,7 +8,8 @@ use std::fmt::Write;
 /// ```
 /// use kerfplot_core::{Job,Operation,Origin,plan};
 /// let job=Job{operation:Operation::Drill{diameter:5.},origin:Origin::Center,
-/// depth:1.,step_down:1.,clearance:5.,tool_diameter:3.,feed:300.,entry_feed:100.,plunge_feed:30.};
+/// depth:1.,step_down:1.,clearance:5.,tool_diameter:3.,feed:300.,entry_feed:100.,plunge_feed:30.,
+/// entry: Default::default(), plunge_capable:false};
 /// let image=kerfplot_output::svg(&plan(job)?)?;
 /// assert!(image.starts_with("<svg"));
 /// # Ok::<(), String>(())

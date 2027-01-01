@@ -139,7 +139,7 @@ fn capabilities(json: bool) -> String {
         })
         .collect();
     if json {
-        json!({"operations":operations,"machines":machines,"units":"mm","feed_units":"mm/min","outputs":["svg","snapmaker-gcode"],"notice":NOTICE}).to_string()
+        json!({"operations":operations,"entry":{"slot":"ramp","default":"helix","plunge_requires":"plunge_capable"},"machines":machines,"units":"mm","feed_units":"mm/min","outputs":["svg","snapmaker-gcode"],"notice":NOTICE}).to_string()
     } else {
         let names: Vec<_> = machines.iter().filter_map(|m| m["name"].as_str()).collect();
         format!(
@@ -195,7 +195,7 @@ fn report(job: Job, json: bool) -> Response {
     let planned = plan(job).map_err(|e| Failure("invalid_job", e))?;
     kerfplot_output::validate(&planned).map_err(|e| Failure("invalid_output", e))?;
     if json {
-        encode(&job)
+        encode(&planned.job)
     } else {
         summary(&planned)
     }
@@ -292,8 +292,37 @@ mod tests {
             );
             let doc = serde_json::to_value(job).unwrap();
             assert_eq!(doc["operation"]["kind"], kind);
+            assert_eq!(doc["entry"], if kind == "slot" { "ramp" } else { "helix" });
             assert!(plan(job).is_ok());
         }
+    }
+    #[test]
+    fn plunge_requires_both_flags() {
+        let cmd =
+            "kerfplot cnc drill --diameter 3.175 --machine snapmaker-a350-200w --depth 1 --json";
+        for flags in [
+            "",
+            "--entry plunge",
+            "--plunge-capable",
+            "--entry helix --plunge-capable",
+        ] {
+            assert!(invoke(&format!("{cmd} {flags}")).is_err());
+        }
+        let result = invoke(&format!("{cmd} --entry plunge --plunge-capable")).unwrap();
+        let job: Job = serde_json::from_str(&result).unwrap();
+        assert!(job.plunge_capable);
+        assert_eq!(job.entry, kerfplot_core::Entry::Plunge);
+    }
+    #[test]
+    fn facing_pitch_is_independent_of_layer_depth() {
+        let cmd = "kerfplot cnc face --machine snapmaker-a350-200w --origin center --width 10 --length 5 --depth 1 --json";
+        let count = |args: &str| {
+            let result = invoke(&format!("{cmd} {args}")).unwrap();
+            let job: Job = serde_json::from_str(&result).unwrap();
+            plan(job).unwrap().moves.len()
+        };
+        assert!(count("--helix-pitch 0.1") > count(""));
+        assert!(invoke(&format!("{cmd} --helix-pitch 0")).is_err());
     }
     #[test]
     fn low_power_preset_accepts_explicit_feed_overrides() {
