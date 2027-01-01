@@ -88,7 +88,7 @@ impl Inspection {
                 .map_or("Rapid travel".to_owned(), |f| format!("{f} mm/min")),
         );
         ui.add_space(12.);
-        ui.small("XY projection only. Stock, fixtures and machine limits are unknown.");
+        ui.small("Stock, fixtures and machine limits are unknown.");
     }
 
     fn seek(&mut self, index: usize) {
@@ -215,11 +215,9 @@ impl Desktop {
                     {
                         self.open(&path);
                     }
-                    if ui.button("Fit view").clicked() {
-                        self.current.view = View::default();
-                    }
-                    ui.weak("Drag to pan   /   Scroll to zoom");
+                    self.current.view.controls(ui);
                 });
+                self.current.view.options(ui);
                 if let Some(e) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, e);
                 }

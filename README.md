@@ -36,7 +36,7 @@ Run the read-only inspector from the checkout with stable Rust.
 cargo run --locked -p kerfplot-desktop -- examples/face.json
 ```
 
-Drop a JSON job into the window. Pan and zoom, scrub through moves and
+Drop a JSON job into the window. Orbit in 3D, isolate a helix, switch to the top view for coverage, and
 compare the cutter position with the depth profile. Without a path the
 app opens the example grid. The [desktop guide](book/src/desktop.md)
 explains the controls. Homebrew installs the CLI only. The checked local
