@@ -9,7 +9,8 @@ direct machine control and unattended operation stay outside this scope.
 
 ## Starting point
 
-The CLI supports one operation per job. Six milling operations cover the four
+The CLI supports one operation per job. The Armature and egui inspector
+opens saved jobs and shows rounded moves, playback and a depth profile. Six milling operations cover the four
 commands and two utility scripts in cnc-gen. The A350 presets include the
 historical 50 W feeds and the experimental local 200 W feed changes.
 The CLI requires an explicit origin where cnc-gen versions disagreed.
@@ -23,8 +24,8 @@ checkouts remain outside this repository.
    stock placement and material settings. Measure the installed A350 with
    its bracing kit. Check swept bounds and fixture interference. Compare
    known facing jobs and review entry strategies before physical trials.
-2. Inspect a job interactively. Add a desktop view with Armature and egui,
-   playback, depths and operation selection. Import historical G-code with
+2. Prepare a job visually. Add operation selection, parameter editing
+   and a preview of the revised job. Import historical G-code with
    explicit diagnostics for instructions that cannot be interpreted.
 3. Compare laser samples. Recreate laser-gen's power gradients and rectangles
    with a measured laser profile. Verify power-off travel separately from CNC

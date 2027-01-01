@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/cli", "crates/output"]
+members = ["crates/core", "crates/cli", "crates/output", "crates/desktop"]
 resolver = "3"
 
 [workspace.package]
@@ -11,9 +11,16 @@ repository = "https://github.com/svetzal/kerfplot"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+armature-egui = "0.3"
+rfd = "0.18"
 clap = { version = "4", features = ["derive"] }
 kerfplot-core = { path = "crates/core" }
 kerfplot-output = { path = "crates/output" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[workspace.dependencies.eframe]
+version = "0.38.1"
+default-features = false
+features = ["default_fonts", "glow", "wayland", "x11", "accesskit"]

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Inspect saved jobs in the read-only desktop viewer with pan, zoom,
+  movement playback and a Z profile.
+
 - Clear wide bores, grids and M4 recesses with overlapping helical passes.
   Use `--step-over` to set the radial increment.
 

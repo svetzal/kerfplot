@@ -7,3 +7,4 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 scripts/check
 cargo install --locked --path crates/cli
+cargo install --locked --path crates/desktop

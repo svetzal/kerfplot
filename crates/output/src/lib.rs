@@ -10,8 +10,8 @@ fn rounded(v: f64) -> f64 {
     (v * 1000.).round() / 1000.
 }
 
-// Validate the motion handed to the controller, including its limited precision.
-fn checked(plan: &Plan) -> Result<Vec<Motion>, String> {
+/// Validate the motion handed to the controller, including its limited precision.
+pub fn checked(plan: &Plan) -> Result<Vec<Motion>, String> {
     let job = plan.job;
     let clearance = rounded(job.clearance);
     let depth = rounded(job.depth);

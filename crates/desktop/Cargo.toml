@@ -1,0 +1,17 @@
+[package]
+name = "kerfplot-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+armature-egui.workspace = true
+eframe.workspace = true
+rfd.workspace = true
+kerfplot-core.workspace = true
+kerfplot-output.workspace = true
+serde_json.workspace = true

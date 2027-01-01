@@ -28,6 +28,20 @@ SHA-256 checksums. For the examples below, clone the repository or
 download [face.json](https://vetzal.ca/kerfplot/face.json) into an
 `examples` directory.
 
+## Desktop inspector
+
+Run the read-only inspector from the checkout with stable Rust.
+
+```sh
+cargo run --locked -p kerfplot-desktop -- examples/face.json
+```
+
+Drop a JSON job into the window. Pan and zoom, scrub through moves and
+compare the cutter position with the depth profile. Without a path the
+app opens the example grid. The [desktop guide](book/src/desktop.md)
+explains the controls. Homebrew installs the CLI only. The checked local
+installer builds both commands.
+
 ## Try a preview
 
 With stable Rust and Cargo installed, run these commands in the checkout.
