@@ -18,7 +18,9 @@ rectangle cannot contain it, planning fails.
 For facing and wasteboards, `--step-down` sets the maximum layer depth
 (default 1 mm). Use `--helix-pitch` to set the maximum drop per turn
 (default 0.3 mm). For holes, `--step-down` controls pitch directly
-(default 0.3 mm). Each turn contains 64 straight moves. A smaller radius
+(default 0.3 mm). Each turn uses at least 64 straight moves. For larger
+circles the planner increases the count to keep chord error within
+0.01 mm before output rounding. A smaller radius
 at the same pitch makes the descent steeper.
 
 ## Slot ramp

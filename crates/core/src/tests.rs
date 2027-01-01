@@ -107,7 +107,10 @@ fn slot_length_measures_centre_travel_on_the_selected_axis() {
 
 #[test]
 fn bore_compensates_for_tool_radius_and_finishes_at_depth() {
-    let moves = movements(job(Operation::Drill { diameter: 5. }));
+    let moves = movements(job(Operation::Drill {
+        step_over: None,
+        diameter: 5.,
+    }));
     assert!(moves.iter().all(|m| m.x.hypot(m.y) <= 1. + 1e-12));
     for (x, y) in [(-1., 0.), (1., 0.), (0., 1.), (0., -1.), (0., 0.)] {
         assert!(
@@ -126,6 +129,7 @@ fn bore_compensates_for_tool_radius_and_finishes_at_depth() {
 #[test]
 fn m4_recess_is_shallower_than_the_shaft() {
     let moves = movements(job(Operation::M4 {
+        step_over: None,
         diameter: 8.,
         countersink_depth: 1.2,
     }));
@@ -141,6 +145,7 @@ fn m4_recess_is_shallower_than_the_shaft() {
 
 fn grid(columns: u32, rows: u32, pitch_x: f64) -> Operation {
     Operation::Grid {
+        step_over: None,
         diameter: 4.,
         columns,
         rows,
@@ -176,17 +181,26 @@ fn grid_of_tool_sized_holes_plunges_at_each_centre() {
 #[test]
 fn invalid_geometry_or_rates_never_produce_partial_plans() {
     for op in [
-        Operation::Drill { diameter: 2. },
-        Operation::Drill { diameter: 6.1 },
+        Operation::Drill {
+            step_over: None,
+            diameter: 2.,
+        },
+        Operation::Drill {
+            diameter: 12.,
+            step_over: Some(3.),
+        },
         Operation::M4 {
+            step_over: None,
             diameter: 4.75,
             countersink_depth: 1.,
         },
         Operation::M4 {
-            diameter: 11.,
+            step_over: None,
+            diameter: 0.,
             countersink_depth: 1.,
         },
         Operation::M4 {
+            step_over: None,
             diameter: 8.,
             countersink_depth: 2.5,
         },
@@ -203,7 +217,10 @@ fn invalid_geometry_or_rates_never_produce_partial_plans() {
     ] {
         assert!(plan(job(op)).is_err(), "{op:?}");
     }
-    let drill = job(Operation::Drill { diameter: 4. });
+    let drill = job(Operation::Drill {
+        step_over: None,
+        diameter: 4.,
+    });
     assert!(
         plan(Job {
             origin: Origin::LowerLeft,
@@ -298,7 +315,10 @@ fn facing_enters_each_layer_on_the_inset_circle() {
 #[test]
 fn entry_never_falls_back_to_plunging() {
     for op in [
-        Operation::Drill { diameter: 3. },
+        Operation::Drill {
+            step_over: None,
+            diameter: 3.,
+        },
         Operation::Face {
             width: 0.5,
             length: 2.,
@@ -357,7 +377,10 @@ fn explicit_plunge_still_finishes_each_bore_layer() {
     let moves = movements(Job {
         entry: Entry::Plunge,
         plunge_capable: true,
-        ..job(Operation::Drill { diameter: 5. })
+        ..job(Operation::Drill {
+            step_over: None,
+            diameter: 5.,
+        })
     });
     for z in [-1., -2., -2.5] {
         assert!(moves.iter().any(|m| m.z == z && m.x == 1.));
@@ -373,4 +396,73 @@ fn grid_visits_each_column_in_cnc_gen_order() {
         .map(|m| (m[0].x, m[0].y))
         .collect();
     assert_eq!(centres, [(-5., -4.), (-5., 4.), (5., -4.), (5., 4.)]);
+}
+
+#[test]
+fn wide_bore_finishes_every_ring_and_clears_the_floor() {
+    let moves = movements(job(Operation::Drill {
+        diameter: 24.,
+        step_over: Some(2.),
+    }));
+    let rings: Vec<_> = moves
+        .split(|m| m.feed.is_none())
+        .filter(|r| !r.is_empty())
+        .collect();
+    assert_eq!(rings.len(), 6);
+    for (ring, radius) in rings.iter().zip([1.5, 3.5, 5.5, 7.5, 9.5, 10.5]) {
+        assert_eq!((ring[0].x, ring[0].z), (-radius, 0.));
+        assert_eq!(ring.last().unwrap().z, -2.5);
+        let mut angle = 0.;
+        for pair in ring.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if a.z == -2.5 && b.x.hypot(b.y) > 0. {
+                let mid = (a.x + b.x).hypot(a.y + b.y) / 2.;
+                assert!((mid - radius).abs() <= 0.01);
+                angle += (a.x * b.y - a.y * b.x).atan2(a.x * b.x + a.y * b.y);
+            }
+        }
+        assert!((angle + std::f64::consts::TAU).abs() < 1e-10);
+    }
+    // Sample the swept floor along several rays, including the centre and outer edge.
+    let floor: Vec<_> = moves.iter().filter(|m| m.z == -2.5).collect();
+    for i in 0..36 {
+        let (s, c) = (f64::from(i) * std::f64::consts::TAU / 36.).sin_cos();
+        for j in 0..120 {
+            let r = f64::from(j) / 10.;
+            assert!(
+                floor
+                    .iter()
+                    .any(|m| (m.x - r * c).hypot(m.y - r * s) <= 1.5)
+            );
+        }
+    }
+}
+
+#[test]
+fn grid_repeats_default_radial_steps_at_each_centre() {
+    let moves = movements(job(Operation::Grid {
+        diameter: 10.,
+        step_over: None,
+        columns: 2,
+        rows: 1,
+        pitch_x: 12.,
+        pitch_y: 10.,
+    }));
+    let starts: Vec<_> = moves.iter().filter(|m| m.z == 0.).map(|m| m.x).collect();
+    assert_eq!(starts, [-7.5, -9., -9.5, 4.5, 3., 2.5]);
+}
+
+#[test]
+fn large_recess_expands_from_finished_shaft_at_its_own_depth() {
+    let moves = movements(job(Operation::M4 {
+        diameter: 13.,
+        step_over: Some(2.),
+        countersink_depth: 1.,
+    }));
+    let cuts: Vec<_> = moves
+        .split(|m| m.feed.is_none())
+        .filter(|r| !r.is_empty())
+        .map(|r| (-r[0].x, r.last().unwrap().z))
+        .collect();
+    assert_eq!(cuts, [(0.875, -2.5), (2.875, -1.), (4.875, -1.), (5., -1.)]);
 }

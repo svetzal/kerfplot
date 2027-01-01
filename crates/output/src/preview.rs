@@ -7,7 +7,7 @@ use std::fmt::Write;
 ///
 /// ```
 /// use kerfplot_core::{Job,Operation,Origin,plan};
-/// let job=Job{operation:Operation::Drill{diameter:5.},origin:Origin::Center,
+/// let job=Job{operation:Operation::Drill{diameter:5.,step_over:None},origin:Origin::Center,
 /// depth:1.,step_down:1.,clearance:5.,tool_diameter:3.,feed:300.,entry_feed:100.,plunge_feed:30.,
 /// entry: Default::default(), plunge_capable:false};
 /// let image=kerfplot_output::svg(&plan(job)?)?;
@@ -23,7 +23,7 @@ pub fn svg(plan: &Plan) -> Result<String, String> {
             format!("Wasteboard · {width} × {length} mm")
         }
         Operation::Slot { length, .. } => format!("Slot · {length} mm travel"),
-        Operation::Drill { diameter } => format!("Drill · Ø {diameter} mm"),
+        Operation::Drill { diameter, .. } => format!("Drill · Ø {diameter} mm"),
         Operation::M4 { diameter, .. } => format!("M4 · Ø {diameter} mm recess"),
         Operation::Grid {
             columns,

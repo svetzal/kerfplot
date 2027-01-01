@@ -27,9 +27,13 @@ pub enum Operation {
     },
     Drill {
         diameter: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step_over: Option<f64>,
     },
     M4 {
         diameter: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step_over: Option<f64>,
         countersink_depth: f64,
     },
     Slot {
@@ -38,6 +42,8 @@ pub enum Operation {
     },
     Grid {
         diameter: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step_over: Option<f64>,
         columns: u32,
         rows: u32,
         pitch_x: f64,
@@ -120,7 +126,7 @@ fn dimension(name: &str, value: f64) -> Result<(), String> {
 /// ```
 /// use kerfplot_core::{plan, Job, Operation, Origin};
 /// let plan = plan(Job {
-///     operation: Operation::Drill { diameter: 5.0 }, origin: Origin::Center,
+///     operation: Operation::Drill { diameter: 5.0, step_over:None }, origin: Origin::Center,
 ///     depth: 2.0, tool_diameter: 3.175, step_down: 0.3, clearance: 5.0,
 ///     entry: Default::default(), plunge_capable: false,
 ///     feed: 400.0, entry_feed: 100.0, plunge_feed: 30.0,
@@ -253,12 +259,16 @@ pub fn plan(mut job: Job) -> Result<Plan, String> {
             }
             path.rapid(here.0, here.1)?;
         }
-        Operation::Drill { diameter } => {
+        Operation::Drill {
+            diameter,
+            step_over,
+        } => {
             job.check_hole(diameter)?;
-            path.bore(0., 0., diameter, job.depth)?;
+            path.bore((0., 0.), diameter, job.depth, step_over, None)?;
         }
         Operation::M4 {
             diameter,
+            step_over,
             countersink_depth,
         } => {
             job.check_hole(M4_SHAFT)?;
@@ -267,15 +277,21 @@ pub fn plan(mut job: Job) -> Result<Plan, String> {
             if countersink_depth >= job.depth {
                 return Err("countersink depth must be less than total depth".into());
             }
-            // The already-cleared shaft lets a single ring clear a wider recess.
-            if diameter <= M4_SHAFT || diameter > M4_SHAFT + 2. * job.tool_diameter {
-                return Err("head diameter must exceed 4.75 mm and fit within the shaft plus two tool diameters".into());
+            if diameter <= M4_SHAFT {
+                return Err("head diameter must exceed 4.75 mm".into());
             }
-            path.bore(0., 0., M4_SHAFT, job.depth)?;
-            path.bore(0., 0., diameter, countersink_depth)?;
+            path.bore((0., 0.), M4_SHAFT, job.depth, step_over, None)?;
+            path.bore(
+                (0., 0.),
+                diameter,
+                countersink_depth,
+                step_over,
+                Some(M4_SHAFT),
+            )?;
         }
         Operation::Grid {
             diameter,
+            step_over,
             columns,
             rows,
             pitch_x,
@@ -299,10 +315,14 @@ pub fn plan(mut job: Job) -> Result<Plan, String> {
             for column in 0..columns {
                 for row in 0..rows {
                     path.bore(
-                        job.origin.start(width) + f64::from(column) * pitch_x,
-                        job.origin.start(length) + f64::from(row) * pitch_y,
+                        (
+                            job.origin.start(width) + f64::from(column) * pitch_x,
+                            job.origin.start(length) + f64::from(row) * pitch_y,
+                        ),
                         diameter,
                         job.depth,
+                        step_over,
+                        None,
                     )?;
                 }
             }
@@ -328,8 +348,8 @@ impl Job {
             return Err("single holes require center origin".into());
         }
         dimension("hole diameter", diameter)?;
-        if diameter < self.tool_diameter || diameter > 2. * self.tool_diameter {
-            return Err("hole diameter must be between one and two tool diameters".into());
+        if diameter < self.tool_diameter {
+            return Err("hole diameter cannot be smaller than the cutter".into());
         }
         Ok(())
     }
@@ -380,9 +400,45 @@ impl Plan {
         })
     }
 
-    fn bore(&mut self, x: f64, y: f64, diameter: f64, depth: f64) -> Result<(), String> {
+    fn bore(
+        &mut self,
+        centre: (f64, f64),
+        diameter: f64,
+        depth: f64,
+        step_over: Option<f64>,
+        cleared_diameter: Option<f64>,
+    ) -> Result<(), String> {
+        let tool = self.job.tool_diameter;
+        let step = step_over.unwrap_or(tool / 2.);
+        if step_over.is_some() {
+            dimension("bore step over", step)?;
+        }
+        if step >= tool {
+            return Err("bore step over must be smaller than tool diameter".into());
+        }
+        let wall = (diameter - tool) / 2.;
+        // The first orbit must sweep the centre. A recess starts at the cleared shaft.
+        let start = if let Some(shaft) = cleared_diameter {
+            (shaft - tool) / 2.
+        } else {
+            let first = wall.min(tool / 2.);
+            self.ring(centre, first, depth)?;
+            first
+        };
+        let distance = wall - start;
+        for offset in passes(distance, step) {
+            let radius = if offset == distance {
+                wall
+            } else {
+                start + offset
+            };
+            self.ring(centre, radius, depth)?;
+        }
+        Ok(())
+    }
+
+    fn ring(&mut self, (x, y): (f64, f64), radius: f64, depth: f64) -> Result<(), String> {
         let job = self.job;
-        let radius = (diameter - job.tool_diameter) / 2.;
         self.rapid(x - radius, y)?;
         self.cut(x - radius, y, 0., job.plunge_feed)?;
         if job.entry == Entry::Plunge {
@@ -424,10 +480,22 @@ impl Plan {
     }
 
     fn turn(&mut self, x: f64, y: f64, radius: f64, start: f64, end: f64) -> Result<(), String> {
-        for i in 1..=SEGMENTS {
-            let fraction = f64::from(i) / f64::from(SEGMENTS);
+        // Use the same angular divisions on adjacent rings. Limit chord error
+        // at the outer wall to 0.01 mm before controller rounding.
+        let outer = match self.job.operation {
+            Operation::Drill { diameter, .. }
+            | Operation::Grid { diameter, .. }
+            | Operation::M4 { diameter, .. } => (diameter - self.job.tool_diameter) / 2.,
+            _ => radius,
+        };
+        let mut segments = SEGMENTS;
+        while outer * (1. - (std::f64::consts::PI / f64::from(segments)).cos()) > 0.01 {
+            segments *= 2;
+        }
+        for i in 1..=segments {
+            let fraction = f64::from(i) / f64::from(segments);
             let (sin, cos) = (std::f64::consts::TAU * fraction).sin_cos();
-            let z = if i == SEGMENTS {
+            let z = if i == segments {
                 end
             } else {
                 start + (end - start) * fraction

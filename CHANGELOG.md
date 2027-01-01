@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Clear wide bores, grids and M4 recesses with overlapping helical passes.
+  Use `--step-over` to set the radial increment.
+
 ## 0.1.0
 
 - Port facing, drilling, rectangular grids, M4 recesses, slots and wasteboard

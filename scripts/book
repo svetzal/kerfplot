@@ -45,6 +45,9 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
     jobs = {args[1]: cli(*args, "--json") for args in commands}
     if set(jobs) != set(json.loads(cli("capabilities", "--json"))["operations"]):
         raise ValueError("Document each CNC operation")
+    bore = Path(tmp) / "bore.json"
+    bore.write_text(jobs["drill"])
+    cli("job", "preview", bore, "-o", src / "bore.svg", "--apply")
     slot = Path(tmp) / "slot.json"
     slot.write_text(jobs["slot"])
     ramp = json.loads(cli("job", "plan", slot, "--json"))["moves"][1:-1]

@@ -72,7 +72,7 @@ Use `kerfplot cnc <operation> --help` for options.
 | Operation | Interpretation |
 | --- | --- |
 | face, wasteboard | Width and length describe the tool-centre rectangle. The cutter extends a radius beyond it. Choose center or lower-left explicitly. Each layer starts with a helix. Rows cut right to left. |
-| drill | Single hole centred at work zero. Helical holes must be wider than the cutter and at most twice its diameter. |
+| drill | Single hole centred at work zero. Helical holes must be wider than the cutter. |
 | grid | Choose the centre of the array or the lower-left hole as zero. See [grid example](examples/grid.json). |
 | m4 | 4.75 mm shaft with a flat head recess. The historical countersink name does not imply a tapered surface. Specify recess depth from the top. |
 | slot | Ramp along the slot. Length is cutter-centre travel along the selected axis. The cutter adds a radius at both ends. |
@@ -91,7 +91,10 @@ Previously exported G-code still contains its original moves.
   depth before stepping over. It crosses the finished layer at cutting
   feed to start the next helix. Measure the board and specify its size.
 - Drill, grid and both M4 cuts use `--step-down` as pitch (default 0.3 mm).
-  All helices use 64 straight segments per turn. Grid visits each column
+  Large bores use concentric helices. After the centre clears, each orbit
+  steps out by at most `--step-over` (default half the cutter diameter).
+  Each ring finishes at depth and retracts before the next descent.
+  The 200,000-move limit applies to the entire job. Grid visits each column
   in increasing Y order. M4 recess diameter defaults to 8 mm. Subtract
   cnc-gen's shaft height from total depth to get `--countersink-depth`.
 - Slots replace the old vertical step with a ramp limited to 1 mm of drop

@@ -137,6 +137,9 @@ pub enum Cut {
         /// Hole diameter (mm).
         #[arg(long)]
         diameter: f64,
+        /// Maximum radial increment after the first bore (mm, default half the tool diameter).
+        #[arg(long)]
+        step_over: Option<f64>,
     },
     /// Bore a 4.75 mm shaft hole and a flat-bottomed head recess at the origin.
     M4 {
@@ -145,6 +148,9 @@ pub enum Cut {
         /// Head recess diameter (mm).
         #[arg(long, default_value = "8")]
         diameter: f64,
+        /// Maximum radial increment after the first bore (mm, default half the tool diameter).
+        #[arg(long)]
+        step_over: Option<f64>,
         /// Recess depth from the surface (mm).
         #[arg(long)]
         countersink_depth: f64,
@@ -170,6 +176,9 @@ pub enum Cut {
         origin: Datum,
         #[arg(long)]
         diameter: f64,
+        /// Maximum radial increment after the first bore (mm, default half the tool diameter).
+        #[arg(long)]
+        step_over: Option<f64>,
         #[arg(long)]
         columns: u32,
         #[arg(long)]
@@ -218,17 +227,27 @@ impl Cut {
                     helix_pitch,
                 },
             ),
-            Self::Drill { setup, diameter } => {
-                setup.resolve(Origin::Center, Operation::Drill { diameter })
-            }
+            Self::Drill {
+                setup,
+                diameter,
+                step_over,
+            } => setup.resolve(
+                Origin::Center,
+                Operation::Drill {
+                    diameter,
+                    step_over,
+                },
+            ),
             Self::M4 {
                 setup,
                 diameter,
+                step_over,
                 countersink_depth,
             } => setup.resolve(
                 Origin::Center,
                 Operation::M4 {
                     diameter,
+                    step_over,
                     countersink_depth,
                 },
             ),
@@ -251,6 +270,7 @@ impl Cut {
                 setup,
                 origin,
                 diameter,
+                step_over,
                 columns,
                 rows,
                 pitch_x,
@@ -259,6 +279,7 @@ impl Cut {
                 origin.into(),
                 Operation::Grid {
                     diameter,
+                    step_over,
                     columns,
                     rows,
                     pitch_x,
