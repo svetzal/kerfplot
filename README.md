@@ -28,15 +28,17 @@ SHA-256 checksums. For the examples below, clone the repository or
 download [face.json](https://vetzal.ca/kerfplot/face.json) into an
 `examples` directory.
 
-## Desktop inspector
+## Desktop editor
 
-Run the read-only inspector from the checkout with stable Rust.
+Run the editor from the checkout with stable Rust.
 
 ```sh
 cargo run --locked -p kerfplot-desktop -- examples/face.json
 ```
 
-Drop a JSON job into the window. Orbit in 3D, isolate a helix, switch to the top view for coverage, and
+Choose **New job** for any of the six operations or open a JSON file
+and choose **Edit job**. Check the live path and save a new JSON file
+with **Save as**. Orbit in 3D, isolate a helix, check top-view coverage and
 compare the cutter position with the depth profile. Without a path the
 app opens the example grid. The [desktop guide](book/src/desktop.md)
 explains the controls. Homebrew installs the CLI only. The checked local

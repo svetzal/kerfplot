@@ -1,4 +1,5 @@
-//! Read-only desktop inspection of a portable Kerfplot job.
+//! Create and inspect portable Kerfplot jobs.
+mod editor;
 mod viewport;
 use armature_egui::foundations;
 use eframe::egui::{self, *};
@@ -23,7 +24,14 @@ struct Inspection {
 
 impl Inspection {
     fn parse(name: String, text: &str) -> Result<Self, String> {
-        let plan = plan(serde_json::from_str(text).map_err(|e| format!("Invalid job: {e}"))?)?;
+        Self::build(
+            name,
+            serde_json::from_str(text).map_err(|e| format!("Invalid job: {e}"))?,
+        )
+    }
+
+    fn build(name: String, job: Job) -> Result<Self, String> {
+        let plan = plan(job)?;
         let moves = kerfplot_output::checked(&plan)?;
         let mut bounds = Rect::NOTHING;
         for m in &moves {
@@ -41,17 +49,20 @@ impl Inspection {
         })
     }
 
-    fn details(&self, ui: &mut Ui) {
-        let j = self.job;
-        let m = self.moves[self.index];
-        let kind = match j.operation {
+    fn kind(&self) -> &'static str {
+        match self.job.operation {
             Operation::Face { .. } => "Facing",
             Operation::Wasteboard { .. } => "Wasteboard",
             Operation::Drill { .. } => "Bore",
             Operation::Grid { .. } => "Hole grid",
             Operation::Slot { .. } => "Slot",
             Operation::M4 { .. } => "M4 recess",
-        };
+        }
+    }
+    fn details(&self, ui: &mut Ui) {
+        let j = self.job;
+        let m = self.moves[self.index];
+        let kind = self.kind();
         ui.spacing_mut().interact_size.y = 21.;
         ui.heading(kind);
         ui.label(&self.name);
@@ -98,13 +109,13 @@ impl Inspection {
 
     fn controls(&mut self, ui: &mut Ui) {
         let last = self.moves.len() - 1;
-        if ui.input(|i| i.key_pressed(Key::ArrowLeft)) {
+        if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(Key::ArrowLeft)) {
             self.seek(self.index.saturating_sub(1));
         }
-        if ui.input(|i| i.key_pressed(Key::ArrowRight)) {
+        if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(Key::ArrowRight)) {
             self.seek(self.index + 1);
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button("Start").clicked() {
                 self.seek(0);
             }
@@ -161,6 +172,7 @@ impl Inspection {
 }
 
 struct Desktop {
+    editor: Option<editor::Editor>,
     current: Inspection,
     error: Option<String>,
 }
@@ -168,6 +180,7 @@ struct Desktop {
 impl Desktop {
     fn sample() -> Self {
         Self {
+            editor: None,
             current: Inspection::parse("Example · grid.json".into(), SAMPLE)
                 .expect("valid bundled example"),
             error: None,
@@ -198,7 +211,10 @@ impl Desktop {
         }
     }
     fn draw(&mut self, ui: &mut Ui) {
-        if let Some(path) = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned())) {
+        if self.editor.is_none()
+            && let Some(path) =
+                ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
+        {
             self.open(&path);
         }
         egui::Panel::top("header")
@@ -206,15 +222,8 @@ impl Desktop {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading("Kerfplot");
-                    ui.weak("Toolpath inspector");
+                    self.toolbar(ui);
                     ui.separator();
-                    if ui.button("Open job…").clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Kerfplot job", &["json"])
-                            .pick_file()
-                    {
-                        self.open(&path);
-                    }
                     self.current.view.controls(ui);
                 });
                 self.current.view.options(ui);
@@ -222,6 +231,23 @@ impl Desktop {
                     ui.colored_label(ui.visuals().error_fg_color, e);
                 }
             });
+        if self.editor.is_some() {
+            egui::Panel::left("editor")
+                .exact_size(320.)
+                .resizable(false)
+                .show(ui, |ui| {
+                    ScrollArea::vertical().show(ui, |ui| self.edit_panel(ui));
+                });
+            if let Some(reason) = self.problem() {
+                CentralPanel::default().show(ui, |ui| {
+                    ui.add_space(30.);
+                    ui.heading("Check job settings");
+                    ui.colored_label(ui.visuals().error_fg_color, reason);
+                    ui.label("Preview and saving will resume when the job is valid.");
+                });
+                return;
+            }
+        }
         let c = &mut self.current;
         if c.playing {
             c.index = (c.index + 1).min(c.moves.len() - 1);
@@ -232,18 +258,31 @@ impl Desktop {
             .resizable(false)
             .show(ui, |ui| {
                 ui.add_space(8.);
+                if self.editor.is_some() {
+                    let m = c.moves[c.index];
+                    ui.monospace(format!(
+                        "X {:.3}   Y {:.3}   Z {:.3}   /   Sweep {:.3} × {:.3} mm",
+                        m.x,
+                        m.y,
+                        m.z,
+                        c.bounds.width(),
+                        c.bounds.height()
+                    ));
+                }
                 c.controls(ui);
                 ui.add_space(8.);
             });
-        egui::Panel::left("job")
-            .exact_size(245.)
-            .resizable(false)
-            .show(ui, |ui| {
-                ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(12.);
-                    c.details(ui);
+        if self.editor.is_none() {
+            egui::Panel::left("job")
+                .exact_size(245.)
+                .resizable(false)
+                .show(ui, |ui| {
+                    ScrollArea::vertical().show(ui, |ui| {
+                        ui.add_space(12.);
+                        c.details(ui);
+                    });
                 });
-            });
+        }
         CentralPanel::no_frame()
             .frame(Frame::new().fill(INK))
             .show(ui, |ui| viewport::draw(ui, c));

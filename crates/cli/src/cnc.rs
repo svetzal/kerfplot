@@ -13,8 +13,8 @@ pub enum Machine {
 impl Machine {
     pub fn feeds(self) -> (f64, f64) {
         match self {
-            Self::FiftyWatt => (400., 100.),
-            Self::TwoHundredWatt => (600., 300.),
+            Self::FiftyWatt => kerfplot_core::A350_50W,
+            Self::TwoHundredWatt => kerfplot_core::A350_200W,
         }
     }
 }

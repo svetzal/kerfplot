@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Inspect saved jobs in the read-only desktop viewer with 3D orbit,
+- Create and edit all six milling operations with a live preview. Save a
+  new JSON job without overwriting the original.
+- Inspect saved jobs in the desktop viewer with 3D orbit,
   cut isolation, top view and movement playback.
 
 - Clear wide bores, grids and M4 recesses with overlapping helical passes.

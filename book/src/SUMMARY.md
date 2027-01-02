@@ -1,7 +1,7 @@
 # Summary
 
 [First preview](start.md)
-[Desktop inspector](desktop.md)
+[Desktop editor](desktop.md)
 
 # Plan a cut
 
