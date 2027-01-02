@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "tool_diameter": 3.175,
+  "clearance": 5.0,
+  "operations": [
+    {
+      "operation": {
+        "kind": "drill",
+        "diameter": 10
+      },
+      "origin": "center",
+      "depth": 2,
+      "step_down": 0.3,
+      "feed": 400.0,
+      "entry_feed": 100.0,
+      "plunge_feed": 30.0,
+      "entry": "helix",
+      "plunge_capable": false,
+      "x": -24,
+      "y": 0
+    },
+    {
+      "operation": {
+        "kind": "drill",
+        "diameter": 10
+      },
+      "origin": "center",
+      "depth": 2,
+      "step_down": 0.3,
+      "feed": 400.0,
+      "entry_feed": 100.0,
+      "plunge_feed": 30.0,
+      "entry": "helix",
+      "plunge_capable": false,
+      "x": 24,
+      "y": 0
+    },
+    {
+      "operation": {
+        "kind": "slot",
+        "length": 30,
+        "axis": "horizontal"
+      },
+      "origin": "center",
+      "depth": 1,
+      "step_down": 0.3,
+      "feed": 400.0,
+      "entry_feed": 100.0,
+      "plunge_feed": 30.0,
+      "entry": "ramp",
+      "plunge_capable": false,
+      "x": 0,
+      "y": 0
+    }
+  ]
+}

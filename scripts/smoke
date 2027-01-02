@@ -52,3 +52,10 @@ exercise wasteboard --origin lower-left --width 60 --length 45
 done
 if "$bin" cnc face --machine snapmaker-a350-50w --depth 1 --width 20 --length 10 --json >"$dir/error"; then exit 1; fi
 jq -e '.error.code == "invalid_arguments"' "$dir/error" >/dev/null
+part=examples/part.kerfplot
+"$bin" job check "$part" --json | jq -e '.valid' >/dev/null
+"$bin" job plan "$part" --json | jq -e '(.program.operations|length)==3 and ([.moves[].z]|min)==-2' >/dev/null
+"$bin" job preview "$part" -o "$dir/part.svg" --apply
+grep -q '3 operations' "$dir/part.svg"
+"$bin" job export "$part" -o "$dir/part.cnc" --apply
+test "$(grep -c '^M3 ' "$dir/part.cnc")" = 1

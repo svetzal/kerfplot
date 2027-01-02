@@ -114,7 +114,9 @@ pub fn validate(plan: &Plan) -> Result<(), String> {
 /// # Ok::<(), String>(())
 /// ```
 pub fn gcode(plan: &Plan) -> Result<String, String> {
-    let moves = checked(plan)?;
+    Ok(render_gcode(&checked(plan)?))
+}
+fn render_gcode(moves: &[Motion]) -> String {
     let first = moves[0];
     let mut code = format!(
         "; Kerfplot | EXPERIMENTAL | Snapmaker A350 CNC\n; Check work zero, clearance, travel, spindle and feeds before use\nG21\nG90\nM5\nG0 Z{:.3}\nG0 X{:.3} Y{:.3}\nM3 P100\nG4 S2\n",
@@ -129,8 +131,68 @@ pub fn gcode(plan: &Plan) -> Result<String, String> {
         .expect("writing to a String cannot fail");
     }
     code.push_str("M5\n");
-    Ok(code)
+    code
 }
 
 #[cfg(test)]
 mod tests;
+
+/// A complete, controller-precision path for one cutter.
+pub struct ProgramPath {
+    moves: Vec<Motion>,
+    tool: f64,
+    depth: f64,
+    count: usize,
+}
+
+impl ProgramPath {
+    pub fn moves(&self) -> &[Motion] {
+        &self.moves
+    }
+    pub fn into_moves(self) -> Vec<Motion> {
+        self.moves
+    }
+    pub fn gcode(&self) -> String {
+        render_gcode(&self.moves)
+    }
+    pub fn svg(&self) -> String {
+        preview::render(
+            &self.moves,
+            format!("Part · {} operations", self.count),
+            self.tool,
+            self.depth,
+        )
+    }
+}
+
+/// Translate before rounding. Keep both the retract and the next approach.
+pub fn compile(program: &kerfplot_core::Program) -> Result<ProgramPath, String> {
+    use kerfplot_core::{MAX_MOVES, plan};
+    if program.version != 1 {
+        return Err(format!("Unsupported document version {}", program.version));
+    }
+    if program.operations.is_empty() {
+        return Err("Add an operation to preview this part.".into());
+    }
+    let mut moves = Vec::new();
+    let mut depth = 0_f64;
+    for (i, cut) in program.operations.iter().enumerate() {
+        let context = |reason: String| format!("Operation {}: {reason}", i + 1);
+        let mut path = plan(program.job(*cut)).map_err(context)?;
+        if moves.len() + path.moves.len() > MAX_MOVES {
+            return Err(context(format!("Part exceeds {MAX_MOVES} moves")));
+        }
+        for m in &mut path.moves {
+            m.x += cut.x;
+            m.y += cut.y;
+        }
+        moves.extend(checked(&path).map_err(context)?);
+        depth = depth.max(cut.depth);
+    }
+    Ok(ProgramPath {
+        moves,
+        depth,
+        tool: program.tool_diameter,
+        count: program.operations.len(),
+    })
+}

@@ -1,23 +1,29 @@
-# Create, edit and inspect a job
+# Create and edit a part
 
 The desktop editor ships in the source checkout. The Homebrew formula
 installs the CLI. Run the editor from the repository root with stable Rust.
 
 ```sh
-cargo run --locked -p kerfplot-desktop -- examples/face.json
+cargo run --locked -p kerfplot-desktop -- examples/part.kerfplot
 ```
 
-Omit the path to open a sample grid. Use **Open job** or drop a JSON job
-onto the window. Use the original job, not an exported program or a motion
-list. If a file fails validation, the previous job stays visible and the
-message identifies both files.
+Omit the path to start with an empty part. Choose **Open** or drop a
+document on the window. An old single-job JSON file opens as an untitled
+part. Save it under a new name to keep the original.
 
-## Prepare a job
+## Arrange operations
 
-Choose **New job** and select facing, a bore, a hole grid, an M4 recess,
-a slot or a wasteboard. Each template uses example dimensions, a 3.175 mm
-cutter and the experimental A350 200 W feed preset. For an existing job,
-open the file and choose **Edit job**. Its saved settings take precedence.
+Set the cutter diameter and clearance for the whole part. Choose **Add
+operation** to insert a bore, grid, M4 recess, slot, facing or wasteboard
+cut. New operations use the experimental A350 200 W feed preset.
+Select a row to edit it. X and Y position the operation's local origin
+relative to work zero. All depths refer to the same Z zero. If you face
+the surface first, include the removed material in later depths.
+
+Use **Duplicate** to repeat a cut, then change its position. **Up** and
+**Down** change execution order. **Remove** deletes the selected cut.
+The tool retracts to the shared clearance before it travels to the next cut.
+Check that this height clears all fixtures.
 
 Drag a number or click it to type a value. Dimensions are millimetres.
 Scroll down for entry and feed controls. The 50 W and 200 W buttons
@@ -29,9 +35,23 @@ the indicated problem to restore the preview and enable saving.
 Try **Bore** with a 24 mm diameter, 3 mm cutter and 2 mm depth. Clear
 **Auto** to set a 2 mm step-over. Inspect the six concentric cuts.
 
-Choose **Save as** and use a new JSON filename. Existing files are
-protected. **Cancel** restores the previous inspection. To check the
-saved copy in the terminal, run `kerfplot job check job.json` with its path.
+## Save and export
+
+**Save** writes the current part. **Save As** creates a separate file.
+An asterisk marks unsaved edits. Use Command on macOS or Ctrl elsewhere
+with N, O, S or Shift+S for New, Open, Save or Save As.
+
+A version 1 `.kerfplot` file stores JSON with the cutter diameter,
+clearance and ordered operations. It omits generated motion. Choose
+**Export G-code** for a separate `.cnc` file. Choose a fresh filename
+for each export. To inspect and render the same document from the terminal,
+run these commands.
+
+```sh
+kerfplot job check examples/part.kerfplot
+kerfplot job preview examples/part.kerfplot -o part.svg --apply
+kerfplot job export examples/part.kerfplot -o part.cnc --apply
+```
 
 ## Follow the cutter
 
@@ -63,5 +83,5 @@ The horizontal axis counts moves.
 
 The inspector uses the same rounded moves as G-code export. The shading
 illustrates the cutter footprint. It does not simulate stock removal or
-check fixtures, travel limits or tool suitability. Use the CLI for G-code export.
+check fixtures, travel limits or tool suitability.
 The desktop app cannot operate the machine.

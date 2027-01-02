@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Create and edit all six milling operations with a live preview. Save a
-  new JSON job without overwriting the original.
+- Compose ordered cuts in a .kerfplot part document. Save, reopen and
+  export the full part as G-code. Import existing single-job files.
 - Inspect saved jobs in the desktop viewer with 3D orbit,
   cut isolation, top view and movement playback.
 

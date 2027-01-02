@@ -1,7 +1,6 @@
-//! Draft changes remain separate from the original inspection until saved.
+//! Edit a part in place.
 use super::*;
 use kerfplot_core::{A350_50W, A350_200W, Axis, Entry, Origin, default_pitch};
-use std::io::Write;
 
 const TEMPLATES: [(&str, Operation); 6] = [
     (
@@ -72,16 +71,13 @@ fn template(operation: Operation) -> Job {
         feed: A350_200W.0,
         entry_feed: A350_200W.1,
         plunge_feed: 30.,
-        entry: Entry::Auto,
+        entry: if matches!(operation, Operation::Slot { .. }) {
+            Entry::Ramp
+        } else {
+            Entry::Helix
+        },
         plunge_capable: false,
     }
-}
-
-pub struct Editor {
-    original: Inspection,
-    draft: Job,
-    invalid: Option<String>,
-    new_job: bool,
 }
 
 fn number(ui: &mut Ui, label: &str, value: &mut f64) {
@@ -181,11 +177,6 @@ fn fields(ui: &mut Ui, j: &mut Job) {
             }
         }
         number(ui, "Depth", &mut j.depth);
-        let previous = j.tool_diameter;
-        number(ui, "Cutter Ø", &mut j.tool_diameter);
-        if previous != j.tool_diameter {
-            j.plunge_capable = false;
-        }
         let pitch = matches!(
             j.operation,
             Operation::Drill { .. } | Operation::Grid { .. } | Operation::M4 { .. }
@@ -195,7 +186,6 @@ fn fields(ui: &mut Ui, j: &mut Job) {
             if pitch { "Pitch / turn" } else { "Step-down" },
             &mut j.step_down,
         );
-        number(ui, "Clearance", &mut j.clearance);
     });
     ui.separator();
     ui.horizontal(|ui| {
@@ -239,142 +229,93 @@ fn fields(ui: &mut Ui, j: &mut Job) {
     ui.small("Experimental feeds. Check the tool, stock and machine limits independently.");
 }
 
+fn kind(op: Operation) -> &'static str {
+    match op {
+        Operation::Face { .. } => "Facing",
+        Operation::Wasteboard { .. } => "Wasteboard",
+        Operation::Drill { .. } => "Bore",
+        Operation::Grid { .. } => "Hole grid",
+        Operation::Slot { .. } => "Slot",
+        Operation::M4 { .. } => "M4 recess",
+    }
+}
+
 impl Desktop {
-    fn begin(&mut self, new: Option<Operation>) {
-        let (name, job) = match new {
-            Some(op) => ("Untitled".to_owned(), template(op)),
-            None => (self.current.name.clone(), self.current.job),
-        };
-        let preview = Inspection::build(name, job).expect("valid template or inspected job");
-        self.current.playing = false;
-        let draft = preview.job;
-        self.editor = Some(Editor {
-            original: std::mem::replace(&mut self.current, preview),
-            draft,
-            invalid: None,
-            new_job: new.is_some(),
+    pub(super) fn edit_panel(&mut self, ui: &mut Ui) {
+        let before = self.program.clone();
+        let p = &mut self.program;
+        ui.heading("Part setup");
+        Grid::new("setup").show(ui, |ui| {
+            number(ui, "Cutter Ø (mm)", &mut p.tool_diameter);
+            number(ui, "Clearance (mm)", &mut p.clearance);
         });
-        self.error = None;
-    }
-
-    fn revise(&mut self, draft: Job) {
-        let editor = self.editor.as_mut().unwrap();
-        editor.draft = draft;
-        self.error = None;
-        self.current.playing = false;
-        match Inspection::build(self.current.name.clone(), draft) {
-            Ok(mut next) => {
-                editor.invalid = None;
-                next.view = std::mem::take(&mut self.current.view);
-                self.current = next;
+        if before.tool_diameter != p.tool_diameter {
+            for c in &mut p.operations {
+                c.plunge_capable = false;
             }
-            Err(e) => editor.invalid = Some(e),
         }
-    }
-
-    fn cancel(&mut self) {
-        self.current = self.editor.take().unwrap().original;
-        self.error = None;
-    }
-
-    fn save(
-        &mut self,
-        name: String,
-        write: impl FnOnce(&[u8]) -> std::io::Result<()>,
-    ) -> Result<(), String> {
-        if let Some(e) = &self.editor.as_ref().unwrap().invalid {
-            return Err(e.clone());
-        }
-        let bytes = serde_json::to_vec_pretty(&self.current.job).map_err(|e| e.to_string())?;
-        write(&bytes).map_err(|e| format!("Could not save {name}. {e}. Choose a new filename."))?;
-        self.current.name = name;
-        self.editor = None;
-        self.error = None;
-        Ok(())
-    }
-
-    fn save_file(&mut self, path: &Path) -> Result<(), String> {
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        self.save(name, |bytes| {
-            let mut file = std::fs::File::create_new(path)?;
-            file.write_all(bytes)?;
-            file.sync_all()
-        })
-    }
-
-    fn discard_confirmed(&self) -> bool {
-        self.editor
-            .as_ref()
-            .is_none_or(|e| !e.new_job && e.draft == e.original.job)
-            || rfd::MessageDialog::new()
-                .set_title("Discard unsaved changes?")
-                .set_description("Your original file will stay unchanged.")
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show()
-                == rfd::MessageDialogResult::Yes
-    }
-
-    pub fn toolbar(&mut self, ui: &mut Ui) {
-        if ui.input(|i| i.viewport().close_requested()) && !self.discard_confirmed() {
-            ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
-        }
-        if let Some(e) = &self.editor {
-            let valid = e.invalid.is_none();
-            if ui.add_enabled(valid, Button::new("Save as…")).clicked()
-                && let Some(mut path) = rfd::FileDialog::new()
-                    .set_file_name("job.json")
-                    .add_filter("Kerfplot job", &["json"])
-                    .save_file()
-            {
-                if path.extension().is_none() {
-                    path.set_extension("json");
-                }
-                if let Err(e) = self.save_file(&path) {
-                    self.error = Some(e);
-                }
-            }
-            if ui.button("Cancel").clicked() && self.editor.is_some() && self.discard_confirmed() {
-                self.cancel();
-            }
-        } else {
-            ui.menu_button("New job", |ui| {
+        ui.separator();
+        let ops = &mut p.operations;
+        ui.horizontal(|ui| {
+            ui.heading("Operations");
+            ui.menu_button("+ Add operation", |ui| {
                 for (name, op) in TEMPLATES {
                     if ui.button(name).clicked() {
-                        self.begin(Some(op));
+                        self.selected = ops.len();
+                        ops.push(template(op).into());
                         ui.close();
                     }
                 }
             });
-            if ui.button("Open job…").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Kerfplot job", &["json"])
-                    .pick_file()
-            {
-                self.open(&path);
-            }
-            if ui.button("Edit job").clicked() {
-                self.begin(None);
-            }
+        });
+        for (i, c) in ops.iter().enumerate() {
+            ui.selectable_value(
+                &mut self.selected,
+                i,
+                format!("{}.  {}    ({}, {})", i + 1, kind(c.operation), c.x, c.y),
+            );
         }
-    }
-
-    pub fn edit_panel(&mut self, ui: &mut Ui) {
-        let mut draft = self.editor.as_ref().unwrap().draft;
-        ui.heading(self.current.kind());
-        ui.label(format!("{}  ·  Draft", self.current.name));
-        ui.small("Drag a value or click to type. Scroll for feeds.");
-        ui.separator();
-        fields(ui, &mut draft);
-        if draft != self.editor.as_ref().unwrap().draft {
-            self.revise(draft);
+        if !ops.is_empty() {
+            let i = self.selected;
+            ui.horizontal(|ui| {
+                if ui.add_enabled(i > 0, Button::new("Up")).clicked() {
+                    ops.swap(i, i - 1);
+                    self.selected -= 1;
+                }
+                if ui
+                    .add_enabled(i + 1 < ops.len(), Button::new("Down"))
+                    .clicked()
+                {
+                    ops.swap(i, i + 1);
+                    self.selected += 1;
+                }
+                if ui.button("Duplicate").clicked() {
+                    ops.insert(i + 1, ops[i]);
+                    self.selected += 1;
+                }
+                if ui.button("Remove").clicked() {
+                    ops.remove(i);
+                    self.selected = i.min(ops.len().saturating_sub(1));
+                }
+            });
         }
-    }
-    pub fn problem(&self) -> Option<&str> {
-        self.editor.as_ref()?.invalid.as_deref()
+        if let Some(c) = p.operations.get(self.selected).copied() {
+            ui.separator();
+            ui.heading(format!("{}. {}", self.selected + 1, kind(c.operation)));
+            let mut j = p.job(c);
+            let (mut x, mut y) = (c.x, c.y);
+            ui.push_id(self.selected, |ui| {
+                Grid::new("position").show(ui, |ui| {
+                    number(ui, "X (mm)", &mut x);
+                    number(ui, "Y (mm)", &mut y);
+                });
+                fields(ui, &mut j);
+            });
+            p.operations[self.selected] = Cut { x, y, ..j.into() };
+        }
+        if *p != before {
+            self.refresh();
+        }
     }
 }
 
@@ -382,111 +323,18 @@ impl Desktop {
 mod tests {
     use super::*;
 
-    fn render(app: &mut Desktop, ctx: &Context) -> Vec<String> {
-        let mut frame = ctx.run_ui(
-            RawInput {
-                time: Some(0.),
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 1100.))),
-                ..Default::default()
-            },
-            |ui| app.draw(ui),
-        );
-        frame.textures_delta.clear();
-        frame
-            .shapes
-            .into_iter()
-            .filter_map(|s| match s.shape {
-                Shape::Text(t) => Some(t.galley.text().to_owned()),
-                _ => None,
-            })
-            .collect()
-    }
-
     #[test]
-    fn each_template_previews_and_round_trips_through_the_shared_job_format() {
-        for (name, op) in TEMPLATES {
-            let mut app = Desktop::sample();
-            app.begin(Some(op));
-            let ctx = Context::default();
-            render(&mut app, &ctx);
-            let labels = render(&mut app, &ctx);
-            assert!(labels.iter().any(|s| s == name), "{name}: {labels:?}");
-            assert_eq!(app.current.job.operation, op);
-            assert_eq!(
-                app.current.job.entry,
-                if name == "Slot" {
-                    Entry::Ramp
-                } else {
-                    Entry::Helix
-                }
-            );
-            let mut changed = app.current.job;
-            changed.depth = 3.25;
-            app.revise(changed);
-            let mut bytes = vec![];
-            app.save("copy.json".into(), |b| bytes.write_all(b))
-                .unwrap();
-            assert!(app.editor.is_none());
-            let reopened =
-                Inspection::parse("copy.json".into(), std::str::from_utf8(&bytes).unwrap())
-                    .unwrap();
-            assert_eq!(reopened.job, changed);
-            assert!(reopened.moves.iter().any(|m| m.z == -3.25));
-            assert_eq!(reopened.moves.len(), app.current.moves.len());
+    fn every_template_round_trips_and_requires_explicit_plunge_consent() {
+        for (_, op) in TEMPLATES {
+            let program = Program::from(template(op));
+            let text = serde_json::to_string(&program).unwrap();
+            let mut reopened: Program = serde_json::from_str(&text).unwrap();
+            assert_eq!(reopened, program);
+            assert!(kerfplot_output::compile(&reopened).is_ok());
+            reopened.operations[0].entry = Entry::Plunge;
+            assert!(kerfplot_output::compile(&reopened).is_err());
+            reopened.operations[0].plunge_capable = true;
+            assert!(kerfplot_output::compile(&reopened).is_ok());
         }
-    }
-
-    #[test]
-    fn rejected_changes_block_saving_and_recover_without_replacing_original() {
-        let mut app = Desktop::sample();
-        let original = app.current.job;
-        app.begin(None);
-        let mut job = original;
-        job.tool_diameter = 6.;
-        app.revise(job);
-        let ctx = Context::default();
-        render(&mut app, &ctx);
-        assert!(
-            render(&mut app, &ctx)
-                .iter()
-                .any(|s| s == "Check job settings")
-        );
-        assert!(
-            app.save("stale.json".into(), |_| panic!("wrote stale plan"))
-                .is_err()
-        );
-        job.tool_diameter = 3.;
-        app.revise(job);
-        assert!(app.problem().is_none());
-        assert!(
-            app.save("exists.json".into(), |_| Err(
-                std::io::ErrorKind::AlreadyExists.into()
-            ))
-            .is_err()
-        );
-        assert_eq!(app.editor.as_ref().unwrap().draft, job);
-        app.cancel();
-        assert_eq!(app.current.job, original);
-        assert!(app.editor.is_none());
-    }
-
-    #[test]
-    fn vertical_entry_needs_confirmation_and_is_never_inherited_by_new_jobs() {
-        let mut app = Desktop::sample();
-        app.begin(None);
-        let mut job = app.current.job;
-        job.entry = Entry::Plunge;
-        app.revise(job);
-        assert!(app.problem().unwrap().contains("plunge-capable"));
-        job.plunge_capable = true;
-        app.revise(job);
-        assert!(app.problem().is_none());
-        app.save("explicit.json".into(), |_| Ok(())).unwrap();
-        app.begin(Some(Operation::Drill {
-            diameter: 5.,
-            step_over: None,
-        }));
-        assert_eq!(app.current.job.entry, Entry::Helix);
-        assert!(!app.current.job.plunge_capable);
     }
 }

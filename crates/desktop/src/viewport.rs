@@ -158,7 +158,7 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
     let camera = Camera::new(view);
     let mut plane = Rect::NOTHING;
     let mut frame = Rect::NOTHING;
-    let r = c.job.tool_diameter as f32 / 2.;
+    let r = c.tool_diameter as f32 / 2.;
     for m in moves {
         let pos = point(m);
         plane.extend_with(pos);
@@ -254,7 +254,7 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
             );
         }
     } else {
-        let radius = scale * c.job.tool_diameter as f32 / 2.;
+        let radius = scale * c.tool_diameter as f32 / 2.;
         let faint = Color32::from_rgb(63, 86, 105);
         for sweep in [true, false] {
             for (i, pair) in c.moves.windows(2).enumerate() {
@@ -357,7 +357,7 @@ mod tests {
     use super::*;
     #[test]
     fn inspect_one_helix_from_approach_through_retract() {
-        let job = Desktop::sample().current;
+        let job = Desktop::sample().current.unwrap();
         let m = &job.moves;
         let first = cut_range(m, 0);
         assert_eq!(first.start, 1);
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn top_view_restores_the_full_sweep_without_moving_playback() {
-        let mut c = Desktop::sample().current;
+        let mut c = Desktop::sample().current.unwrap();
         c.view.isolate = true;
         let ctx = Context::default();
         let index = c.index;

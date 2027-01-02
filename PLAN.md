@@ -9,9 +9,9 @@ direct machine control and unattended operation stay outside this scope.
 
 ## Starting point
 
-The CLI supports one operation per job. The Armature and egui editor
-creates and revises portable jobs with a live preview, playback and a
-depth profile. Six milling operations cover the four
+The desktop editor and CLI share versioned part documents. One cutter
+and one clearance apply to all operations. The editor previews the
+complete path with playback and a depth profile. Six milling operations cover the four
 commands and two utility scripts in cnc-gen. The A350 presets include the
 historical 50 W feeds and the experimental local 200 W feed changes.
 The CLI requires an explicit origin where cnc-gen versions disagreed.
@@ -30,7 +30,7 @@ checkouts remain outside this repository.
 3. Compare laser samples. Recreate laser-gen's power gradients and rectangles
    with a measured laser profile. Verify power-off travel separately from CNC
    retracts. Keep shared coordinates and units in the core.
-4. Prepare multi-operation parts. Add portable versioned jobs, contours,
+4. Extend part documents with contours,
    pockets, tool changes and SVG/DXF import. Use an end jig as a private
    acceptance exercise. Keep public fixtures synthetic.
 5. Add stock removal previews and a second controller only with independent

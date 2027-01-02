@@ -32,9 +32,12 @@ pub fn svg(plan: &Plan) -> Result<String, String> {
             ..
         } => format!("Grid · {columns} × {rows} · Ø {diameter} mm"),
     };
-    let r = job.tool_diameter / 2.;
+    Ok(render(&moves, title, job.tool_diameter, job.depth))
+}
+pub(super) fn render(moves: &[super::Motion], title: String, tool: f64, depth: f64) -> String {
+    let r = tool / 2.;
     let (mut left, mut bottom, mut right, mut top) = (0_f64, 0_f64, 0_f64, 0_f64);
-    for m in &moves {
+    for m in moves {
         left = left.min(m.x - r);
         right = right.max(m.x + r);
         bottom = bottom.min(m.y - r);
@@ -43,7 +46,7 @@ pub fn svg(plan: &Plan) -> Result<String, String> {
     let scale = (840. / (right - left)).min(410. / (top - bottom));
     let ox = 500. - (left + right) * scale / 2.;
     let oy = 336. + (bottom + top) * scale / 2.;
-    let width = job.tool_diameter * scale;
+    let width = tool * scale;
     let mut cut = String::new();
     let mut travel = String::new();
     let mut arrows = String::new();
@@ -61,9 +64,8 @@ pub fn svg(plan: &Plan) -> Result<String, String> {
             count += 1;
         }
     }
-    let tool = job.tool_diameter;
-    let depth = job.depth;
-    Ok(format!(
+
+    format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 670" width="1000" height="670" role="img" aria-labelledby="title description">
 <title id="title">{title}</title><desc id="description">Kerfplot XY toolpath in millimetres, positive Y up. Projection only. Check stock and fixture clearance separately.</desc>
 <defs>
@@ -96,5 +98,5 @@ pub fn svg(plan: &Plan) -> Result<String, String> {
 <circle cx="765" cy="643" r="6" stroke="#842652" stroke-width="2" fill="white"/><text x="784" y="648">Work origin</text>
 </g></g></svg>
 "##
-    ))
+    )
 }

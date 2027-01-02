@@ -89,18 +89,18 @@ fn save(path: &Path, content: Option<&str>) -> io::Result<()> {
 }
 
 fn output(
-    plan: &Plan,
+    moves: usize,
     dest: Destination,
-    render: fn(&Plan) -> Result<String, String>,
+    render: Result<String, String>,
     json: bool,
     save: impl FnOnce(&Path, Option<&str>) -> io::Result<()>,
 ) -> Response {
-    let content = render(plan).map_err(|e| Failure("invalid_output", e))?;
+    let content = render.map_err(|e| Failure("invalid_output", e))?;
     let path = dest.output;
     save(&path, dest.apply.then_some(&content))
         .map_err(|e| Failure("write_failed", format!("{}: {e}", path.display())))?;
     if json {
-        Ok(json!({"output":path.to_string_lossy(),"written":dest.apply,"bytes":content.len(),"moves":plan.moves.len(),"notice":NOTICE}).to_string())
+        Ok(json!({"output":path.to_string_lossy(),"written":dest.apply,"bytes":content.len(),"moves":moves,"notice":NOTICE}).to_string())
     } else {
         let verb = if dest.apply {
             "Created"
@@ -116,7 +116,7 @@ fn output(
             "{verb} {} ({} bytes, {} moves).{hint}",
             path.display(),
             content.len(),
-            plan.moves.len()
+            moves
         ))
     }
 }
@@ -139,7 +139,7 @@ fn capabilities(json: bool) -> String {
         })
         .collect();
     if json {
-        json!({"operations":operations,"entry":{"slot":"ramp","default":"helix","plunge_requires":"plunge_capable"},"machines":machines,"units":"mm","feed_units":"mm/min","outputs":["svg","snapmaker-gcode"],"notice":NOTICE}).to_string()
+        json!({"part_document":{"version":1,"extension":"kerfplot","shared":["tool_diameter","clearance"]},"operations":operations,"entry":{"slot":"ramp","default":"helix","plunge_requires":"plunge_capable"},"machines":machines,"units":"mm","feed_units":"mm/min","outputs":["svg","snapmaker-gcode"],"notice":NOTICE}).to_string()
     } else {
         let names: Vec<_> = machines.iter().filter_map(|m| m["name"].as_str()).collect();
         format!(
@@ -168,11 +168,39 @@ fn run(
     };
     let contents =
         read(input).map_err(|e| Failure("read_failed", format!("{}: {e}", input.display())))?;
+    if let Ok(program) = serde_json::from_str::<kerfplot_core::Program>(&contents) {
+        let path = kerfplot_output::compile(&program).map_err(|e| Failure("invalid_output", e))?;
+        let n = path.moves().len();
+        return match action {
+            Action::Preview(d) => output(n, d, Ok(path.svg()), cli.json, save),
+            Action::Export(d) => output(n, d, Ok(path.gcode()), cli.json, save),
+            Action::Plan { .. } if cli.json => {
+                encode(&json!({"program":program,"moves":path.moves()}))
+            }
+            _ if cli.json => encode(&json!({"valid":true,"moves":n,"notice":NOTICE})),
+            _ => Ok(format!(
+                "{} operations, {n} moves. {NOTICE}",
+                program.operations.len()
+            )),
+        };
+    }
     let job = serde_json::from_str(&contents).map_err(|e| Failure("invalid_job", e.to_string()))?;
     let planned = plan(job).map_err(|e| Failure("invalid_job", e))?;
     match action {
-        Action::Preview(d) => output(&planned, d, kerfplot_output::svg, cli.json, save),
-        Action::Export(d) => output(&planned, d, kerfplot_output::gcode, cli.json, save),
+        Action::Preview(d) => output(
+            planned.moves.len(),
+            d,
+            kerfplot_output::svg(&planned),
+            cli.json,
+            save,
+        ),
+        Action::Export(d) => output(
+            planned.moves.len(),
+            d,
+            kerfplot_output::gcode(&planned),
+            cli.json,
+            save,
+        ),
         Action::Check { .. } | Action::Plan { .. } => {
             kerfplot_output::validate(&planned).map_err(|e| Failure("invalid_output", e))?;
             if !cli.json {

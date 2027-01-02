@@ -1,5 +1,7 @@
 //! Machine-independent job and motion model. Dimensions in millimetres.
 use serde::{Deserialize, Serialize};
+mod program;
+pub use program::{Cut, Program};
 
 /// Historical cutting and entry feeds in mm/min. These are unqualified presets.
 pub const A350_50W: (f64, f64) = (400., 100.);
@@ -104,7 +106,7 @@ pub struct Plan {
     pub moves: Vec<Motion>,
 }
 
-const MAX_MOVES: usize = 200_000;
+pub const MAX_MOVES: usize = 200_000;
 const M4_SHAFT: f64 = 4.75;
 const SEGMENTS: u32 = 64;
 

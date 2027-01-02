@@ -1,20 +1,23 @@
 //! Create and inspect portable Kerfplot jobs.
+mod document;
 mod editor;
 mod viewport;
 use armature_egui::foundations;
 use eframe::egui::{self, *};
-use kerfplot_core::{Job, Motion, Operation, plan};
-use std::path::Path;
+use kerfplot_core::{Cut, Job, Motion, Operation, Program, plan};
+use std::path::{Path, PathBuf};
 use viewport::View;
 
+#[cfg(test)]
 const SAMPLE: &str = include_str!("../../../examples/grid.json");
 const INK: Color32 = Color32::from_rgb(15, 29, 44);
 const TEAL: Color32 = Color32::from_rgb(64, 222, 200);
 const GOLD: Color32 = Color32::from_rgb(255, 186, 86);
 
 struct Inspection {
-    name: String,
-    job: Job,
+    tool_diameter: f64,
+    clearance: f64,
+    depth: f64,
     moves: Vec<Motion>,
     bounds: Rect,
     index: usize,
@@ -23,83 +26,27 @@ struct Inspection {
 }
 
 impl Inspection {
-    fn parse(name: String, text: &str) -> Result<Self, String> {
-        Self::build(
-            name,
-            serde_json::from_str(text).map_err(|e| format!("Invalid job: {e}"))?,
-        )
-    }
-
-    fn build(name: String, job: Job) -> Result<Self, String> {
-        let plan = plan(job)?;
-        let moves = kerfplot_output::checked(&plan)?;
+    fn build(program: &Program) -> Result<Self, String> {
+        let moves = kerfplot_output::compile(program)?.into_moves();
         let mut bounds = Rect::NOTHING;
         for m in &moves {
             bounds.extend_with(viewport::point(m));
         }
-        let bounds = bounds.expand(plan.job.tool_diameter as f32 / 2.);
+        let bounds = bounds.expand(program.tool_diameter as f32 / 2.);
         Ok(Self {
-            name,
-            job: plan.job,
+            tool_diameter: program.tool_diameter,
+            clearance: program.clearance,
+            depth: program
+                .operations
+                .iter()
+                .map(|c| c.depth)
+                .fold(0., f64::max),
             index: moves.len() - 1,
             moves,
             bounds,
             playing: false,
             view: View::default(),
         })
-    }
-
-    fn kind(&self) -> &'static str {
-        match self.job.operation {
-            Operation::Face { .. } => "Facing",
-            Operation::Wasteboard { .. } => "Wasteboard",
-            Operation::Drill { .. } => "Bore",
-            Operation::Grid { .. } => "Hole grid",
-            Operation::Slot { .. } => "Slot",
-            Operation::M4 { .. } => "M4 recess",
-        }
-    }
-    fn details(&self, ui: &mut Ui) {
-        let j = self.job;
-        let m = self.moves[self.index];
-        let kind = self.kind();
-        ui.spacing_mut().interact_size.y = 21.;
-        ui.heading(kind);
-        ui.label(&self.name);
-        ui.add_space(14.);
-        ui.strong("Job   /   mm");
-        Grid::new("measurements").spacing([15., 9.]).show(ui, |ui| {
-            for (label, value) in [
-                (
-                    "Origin",
-                    match j.origin {
-                        kerfplot_core::Origin::Center => "Centre",
-                        _ => "Lower left",
-                    }
-                    .to_string(),
-                ),
-                ("Cutter", format!("Ø {:.3}", j.tool_diameter)),
-                ("Entry", format!("{:?}", j.entry)),
-                ("Depth", format!("{:.3}", j.depth)),
-                ("Clearance", format!("{:.3}", j.clearance)),
-                ("Sweep X", format!("{:.3}", self.bounds.width())),
-                ("Sweep Y", format!("{:.3}", self.bounds.height())),
-            ] {
-                ui.label(label);
-                ui.monospace(value);
-                ui.end_row();
-            }
-        });
-        ui.add_space(12.);
-        ui.separator();
-        ui.strong("Cutter position   /   mm");
-        ui.monospace(format!("X {:>10.3}\nY {:>10.3}\nZ {:>10.3}", m.x, m.y, m.z));
-        ui.label(
-            m.feed
-                .map_or("Rapid travel".to_owned(), |f| format!("{f} mm/min")),
-        );
-        ui.add_space(12.);
-        ui.small("Stock, fixtures and machine limits are unknown.");
     }
 
     fn seek(&mut self, index: usize) {
@@ -144,11 +91,11 @@ impl Inspection {
             ui.allocate_exact_size(vec2(ui.available_width() - 8., 44.), Sense::hover());
         area_response.on_hover_text("Top: clearance    Middle: Z zero    Bottom: target depth. Each half has its own scale.");
         let p = ui.painter();
-        let job = self.job;
+
         let y = |z: f64| {
             area.center().y
                 - (area.height() / 2. - 3.)
-                    * (z / if z > 0. { job.clearance } else { job.depth }) as f32
+                    * (z / if z > 0. { self.clearance } else { self.depth }) as f32
         };
         let x = |i: usize| area.left() + area.width() * i as f32 / last as f32;
         p.rect_filled(area, 4., INK);
@@ -172,80 +119,101 @@ impl Inspection {
 }
 
 struct Desktop {
-    editor: Option<editor::Editor>,
-    current: Inspection,
+    program: Program,
+    selected: usize,
+    source: Option<(PathBuf, String)>,
+    dirty: bool,
+    current: Option<Inspection>,
     error: Option<String>,
+    invalid: Option<String>,
 }
-
 impl Desktop {
-    fn sample() -> Self {
+    fn new() -> Self {
         Self {
-            editor: None,
-            current: Inspection::parse("Example · grid.json".into(), SAMPLE)
-                .expect("valid bundled example"),
+            program: Program {
+                version: 1,
+                tool_diameter: 3.175,
+                clearance: 5.,
+                operations: vec![],
+            },
+            selected: 0,
+            source: None,
+            dirty: false,
+            current: None,
             error: None,
+            invalid: None,
         }
     }
-    fn open(&mut self, path: &Path) {
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let text = std::fs::read_to_string(path).map_err(|e| e.to_string());
-        self.replace(name, text);
+    #[cfg(test)]
+    fn sample() -> Self {
+        let mut app = Self::new();
+        app.replace(Path::new("grid.json"), Ok(SAMPLE.into()));
+        app
     }
-    fn replace(&mut self, name: String, text: Result<String, String>) {
-        self.current.playing = false;
-        match text.and_then(|s| Inspection::parse(name.clone(), &s)) {
-            Ok(next) => {
-                self.current = next;
-                self.error = None;
+    fn refresh(&mut self) {
+        self.dirty = true;
+        self.error = None;
+        match Inspection::build(&self.program) {
+            Ok(mut next) => {
+                if let Some(old) = self.current.take() {
+                    next.view = old.view;
+                }
+                self.current = Some(next);
+                self.invalid = None;
             }
             Err(e) => {
-                self.error = Some(format!(
-                    "Cannot open {name}. {e}. Still showing {}.",
-                    self.current.name
-                ))
+                self.invalid = Some(e);
+                self.current = None;
             }
         }
     }
     fn draw(&mut self, ui: &mut Ui) {
-        if self.editor.is_none()
-            && let Some(path) =
-                ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
-        {
+        if ui.input(|i| i.viewport().close_requested()) && !self.discard() {
+            ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+        if let Some(path) = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned())) {
             self.open(&path);
         }
         egui::Panel::top("header")
-            .frame(Frame::new().inner_margin(14).fill(ui.visuals().panel_fill))
+            .frame(Frame::new().inner_margin(12).fill(ui.visuals().panel_fill))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.heading("Kerfplot");
+                ui.horizontal_wrapped(|ui| {
                     self.toolbar(ui);
+                    ui.separator();
+                    let name = self
+                        .source
+                        .as_ref()
+                        .and_then(|(p, _)| p.file_name())
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Untitled");
+                    let title = format!("{}{}", name, if self.dirty { " *" } else { "" });
+                    ui.strong(&title);
+                    ui.ctx()
+                        .send_viewport_cmd(ViewportCommand::Title(format!("{title} | Kerfplot")));
                 });
                 if let Some(e) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, e);
                 }
             });
-        if self.editor.is_some() {
-            egui::Panel::left("editor")
-                .exact_size(320.)
-                .resizable(false)
-                .show(ui, |ui| {
-                    ScrollArea::vertical().show(ui, |ui| self.edit_panel(ui));
+        egui::Panel::left("editor")
+            .exact_size(320.)
+            .resizable(false)
+            .show(ui, |ui| {
+                ScrollArea::vertical().show(ui, |ui| self.edit_panel(ui));
+            });
+        let Some(c) = &mut self.current else {
+            CentralPanel::default().show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(80.);
+                    if let Some(e) = &self.invalid {
+                        ui.heading(e);
+                    } else {
+                        ui.heading("Add an operation or open a part to begin.");
+                    }
                 });
-            if let Some(reason) = self.problem() {
-                CentralPanel::default().show(ui, |ui| {
-                    ui.add_space(30.);
-                    ui.heading("Check job settings");
-                    ui.colored_label(ui.visuals().error_fg_color, reason);
-                    ui.label("Preview and saving will resume when the job is valid.");
-                });
-                return;
-            }
-        }
-        let c = &mut self.current;
+            });
+            return;
+        };
         if c.playing {
             c.index = (c.index + 1).min(c.moves.len() - 1);
             c.playing = c.index < c.moves.len() - 1;
@@ -255,31 +223,19 @@ impl Desktop {
             .resizable(false)
             .show(ui, |ui| {
                 ui.add_space(8.);
-                if self.editor.is_some() {
-                    let m = c.moves[c.index];
-                    ui.monospace(format!(
-                        "X {:.3}   Y {:.3}   Z {:.3}   /   Sweep {:.3} × {:.3} mm",
-                        m.x,
-                        m.y,
-                        m.z,
-                        c.bounds.width(),
-                        c.bounds.height()
-                    ));
-                }
+                let m = c.moves[c.index];
+                let feed = m.feed.map_or("Rapid".into(), |f| format!("{f} mm/min"));
+                ui.monospace(format!(
+                    "X {:.3}   Y {:.3}   Z {:.3}   {feed}   /   Sweep {:.3} × {:.3} mm",
+                    m.x,
+                    m.y,
+                    m.z,
+                    c.bounds.width(),
+                    c.bounds.height()
+                ));
                 c.controls(ui);
                 ui.add_space(8.);
             });
-        if self.editor.is_none() {
-            egui::Panel::left("job")
-                .exact_size(245.)
-                .resizable(false)
-                .show(ui, |ui| {
-                    ScrollArea::vertical().show(ui, |ui| {
-                        ui.add_space(12.);
-                        c.details(ui);
-                    });
-                });
-        }
         CentralPanel::no_frame()
             .frame(Frame::new().fill(INK))
             .show(ui, |ui| viewport::draw(ui, c));
@@ -292,7 +248,7 @@ impl eframe::App for Desktop {
 }
 
 fn main() -> eframe::Result {
-    let mut app = Desktop::sample();
+    let mut app = Desktop::new();
     if let Some(arg) = std::env::args_os().nth(1) {
         app.open(Path::new(&arg));
     }
@@ -324,18 +280,21 @@ mod tests {
             Ok("{}".into()),
             Ok(SAMPLE.replace("5.0,", "1.0,")),
         ] {
-            app.replace("bad.json".into(), bad);
+            app.replace(Path::new("bad.json"), bad);
             assert!(app.error.as_ref().unwrap().contains("bad.json"));
-            assert!(app.current.name.contains("grid.json"));
+            assert!(matches!(
+                app.program.operations[0].operation,
+                Operation::Grid { .. }
+            ));
         }
         app.replace(
-            "face.json".into(),
+            Path::new("face.json"),
             Ok(include_str!("../../../examples/face.json").into()),
         );
         assert!(app.error.is_none());
-        assert_eq!(app.current.name, "face.json");
-        assert!((app.current.bounds.width() - 63.175).abs() < 0.001);
-        assert_eq!(app.current.moves.last().unwrap().z, 5.);
+        assert!(app.dirty && app.source.is_none());
+        assert!((app.current.as_ref().unwrap().bounds.width() - 63.175).abs() < 0.001);
+        assert_eq!(app.current.as_ref().unwrap().moves.last().unwrap().z, 5.);
     }
 
     #[test]
@@ -343,8 +302,15 @@ mod tests {
         let ctx = Context::default();
         foundations::install(&ctx, foundations::Theme::default());
         let mut app = Desktop::sample();
-        let bottom = app.current.moves.iter().position(|m| m.z == -1.).unwrap();
-        app.current.seek(bottom);
+        let bottom = app
+            .current
+            .as_ref()
+            .unwrap()
+            .moves
+            .iter()
+            .position(|m| m.z == -1.)
+            .unwrap();
+        app.current.as_mut().unwrap().seek(bottom);
         let render = |app: &mut Desktop| {
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1120., 760.))),
@@ -366,7 +332,7 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("Missing {label}"))
         };
-        let (toolbar, _) = label_position("Edit job");
+        let (toolbar, _) = label_position("Save");
         let (legend, canvas) = label_position("CUT");
         for label in ["3D", "Top", "Fit view", "Reset", "Isolate current cut"] {
             let (pos, _) = label_position(label);
@@ -381,11 +347,136 @@ mod tests {
                 .iter()
                 .any(|s| matches!(&s.shape,Shape::Circle(circle) if circle.stroke.color==GOLD))
         );
-        assert_eq!(app.current.moves[app.current.index].z, -1.);
-        app.current.seek(app.current.moves.len() - 2);
-        app.current.playing = true;
+        assert_eq!(
+            app.current.as_ref().unwrap().moves[app.current.as_ref().unwrap().index].z,
+            -1.
+        );
+        let end = app.current.as_ref().unwrap().moves.len() - 2;
+        app.current.as_mut().unwrap().seek(end);
+        app.current.as_mut().unwrap().playing = true;
         let _ = render(&mut app);
-        assert!(!app.current.playing);
-        assert_eq!(app.current.moves[app.current.index].z, 5.);
+        assert!(!app.current.as_mut().unwrap().playing);
+        assert_eq!(
+            app.current.as_ref().unwrap().moves[app.current.as_ref().unwrap().index].z,
+            5.
+        );
+    }
+
+    #[test]
+    fn part_round_trip_preserves_order_placement_and_entry() {
+        let mut app = Desktop::new();
+        let file = Path::new("part.kerfplot");
+        app.replace(
+            file,
+            Ok(include_str!("../../../examples/part.kerfplot").into()),
+        );
+        assert!(!app.dirty);
+        let first = app.current.as_ref().unwrap().moves[0];
+        assert!(first.x < -19.);
+        app.program.operations.swap(0, 1);
+        app.program.operations[0].y = 41.;
+        app.refresh();
+        assert!(app.dirty);
+        let text = serde_json::to_string_pretty(&app.program).unwrap();
+        assert!(!text.contains("moves"));
+        let mut reopened = Desktop::new();
+        reopened.replace(file, Ok(text));
+        assert_eq!(reopened.program, app.program);
+        let path = kerfplot_output::compile(&reopened.program).unwrap();
+        let m = path.moves();
+        assert!(m[0].x > 19. && m[0].y > 36.);
+        assert_eq!(path.gcode().matches("M3 P100").count(), 1);
+        assert!(path.svg().contains("3 operations"));
+        let mut crossings = 0;
+        for pair in m.windows(2) {
+            let [a, b] = [pair[0], pair[1]];
+            if b.feed.is_none() && (a.x, a.y) != (b.x, b.y) {
+                assert_eq!((a.z, b.z, a.feed, b.feed), (5., 5., None, None));
+                if (a.x < -19.) != (b.x < -19.) {
+                    crossings += 1;
+                }
+            }
+            if b.z < 0. && b.z < a.z {
+                assert_ne!((a.x, a.y), (b.x, b.y));
+            }
+        }
+        assert_eq!(crossings, 2);
+        app.program.operations[1].depth = -1.;
+        app.refresh();
+        assert!(app.current.is_none());
+        assert!(app.invalid.as_ref().unwrap().contains("Operation 2"));
+        app.program.operations[1].depth = 2.;
+        app.refresh();
+        assert!(app.current.is_some());
+        app.replace(
+            file,
+            Ok(serde_json::to_string(&Program {
+                version: 2,
+                ..app.program.clone()
+            })
+            .unwrap()),
+        );
+        assert!(app.error.unwrap().contains("version 2"));
+        assert_eq!(app.program, reopened.program);
+    }
+
+    #[test]
+    fn editing_the_operation_list_changes_the_preview() {
+        let mut app = Desktop::sample();
+        let ctx = Context::default();
+        let render = |app: &mut Desktop, events| {
+            let mut frame = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1120., 760.))),
+                    time: Some(0.),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.draw(ui),
+            );
+            frame.textures_delta.clear();
+            frame
+        };
+        let click = |app: &mut Desktop, label: &str| {
+            let frame = render(app, vec![]);
+            let pos = frame
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text() == label => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            render(app, vec![Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                render(
+                    app,
+                    vec![Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    }],
+                );
+            }
+        };
+        let n = app.current.as_ref().unwrap().moves.len();
+        click(&mut app, "Duplicate");
+        assert_eq!(app.current.as_ref().unwrap().moves.len(), 2 * n);
+        app.program.operations[1].x = 40.;
+        click(&mut app, "Up");
+        assert_eq!(app.program.operations[0].x, 40.);
+        click(&mut app, "Down");
+        assert_eq!(app.program.operations[1].x, 40.);
+        click(&mut app, "Remove");
+        assert_eq!(app.current.as_ref().unwrap().moves.len(), n);
+        click(&mut app, "Remove");
+        assert!(app.current.is_none());
+        click(&mut app, "+ Add operation");
+        click(&mut app, "Slot");
+        assert!(app.current.is_some());
+        assert_eq!(app.program.operations[0].entry, kerfplot_core::Entry::Ramp);
     }
 }

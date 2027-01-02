@@ -33,14 +33,15 @@ download [face.json](https://vetzal.ca/kerfplot/face.json) into an
 Run the editor from the checkout with stable Rust.
 
 ```sh
-cargo run --locked -p kerfplot-desktop -- examples/face.json
+cargo run --locked -p kerfplot-desktop -- examples/part.kerfplot
 ```
 
-Choose **New job** for any of the six operations or open a JSON file
-and choose **Edit job**. Check the live path and save a new JSON file
-with **Save as**. Orbit in 3D, isolate a helix, check top-view coverage and
-compare the cutter position with the depth profile. Without a path the
-app opens the example grid. The [desktop guide](book/src/desktop.md)
+Start with an empty part or open the [sample part](examples/part.kerfplot).
+Add and position cuts, reorder them and inspect the full path in 3D.
+**Save** writes an editable `.kerfplot` document. **Export G-code** renders
+one CNC file. The CLI accepts these documents for check, plan, preview and
+export. Existing JSON jobs open as untitled parts.
+The [desktop guide](book/src/desktop.md)
 explains the controls. Homebrew installs the CLI only. The checked local
 installer builds both commands.
 
