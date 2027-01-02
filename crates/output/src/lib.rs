@@ -142,15 +142,16 @@ pub struct ProgramPath {
     moves: Vec<Motion>,
     tool: f64,
     depth: f64,
-    count: usize,
+    operations: Vec<std::ops::Range<usize>>,
 }
 
 impl ProgramPath {
     pub fn moves(&self) -> &[Motion] {
         &self.moves
     }
-    pub fn into_moves(self) -> Vec<Motion> {
-        self.moves
+    /// Move ranges include each operation's approach and final retract.
+    pub fn into_parts(self) -> (Vec<Motion>, Vec<std::ops::Range<usize>>) {
+        (self.moves, self.operations)
     }
     pub fn gcode(&self) -> String {
         render_gcode(&self.moves)
@@ -158,7 +159,7 @@ impl ProgramPath {
     pub fn svg(&self) -> String {
         preview::render(
             &self.moves,
-            format!("Part · {} operations", self.count),
+            format!("Part · {} operations", self.operations.len()),
             self.tool,
             self.depth,
         )
@@ -175,6 +176,7 @@ pub fn compile(program: &kerfplot_core::Program) -> Result<ProgramPath, String> 
         return Err("Add an operation to preview this part.".into());
     }
     let mut moves = Vec::new();
+    let mut operations = Vec::new();
     let mut depth = 0_f64;
     for (i, cut) in program.operations.iter().enumerate() {
         let context = |reason: String| format!("Operation {}: {reason}", i + 1);
@@ -186,13 +188,15 @@ pub fn compile(program: &kerfplot_core::Program) -> Result<ProgramPath, String> 
             m.x += cut.x;
             m.y += cut.y;
         }
+        let start = moves.len();
         moves.extend(checked(&path).map_err(context)?);
+        operations.push(start..moves.len());
         depth = depth.max(cut.depth);
     }
     Ok(ProgramPath {
         moves,
         depth,
         tool: program.tool_diameter,
-        count: program.operations.len(),
+        operations,
     })
 }

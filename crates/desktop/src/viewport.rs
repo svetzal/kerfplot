@@ -121,7 +121,7 @@ fn cut_range(moves: &[Motion], index: usize) -> std::ops::Range<usize> {
     start..end
 }
 
-pub fn draw(ui: &mut Ui, c: &mut Inspection) {
+pub fn draw(ui: &mut Ui, c: &mut Inspection, selected: usize) {
     Frame::new()
         .inner_margin(Margin::symmetric(14, 8))
         .fill(INK)
@@ -155,6 +155,22 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
         0..c.moves.len()
     };
     let moves = &c.moves[range.clone()];
+    // A link between two operations belongs to neither. Playback still
+    // determines the hue of every segment, including the selected ones.
+    let focus = (!isolated && c.operations.len() > 1).then(|| &c.operations[selected]);
+    let highlighted = |i: usize| focus.is_some_and(|op| op.contains(&i) && op.contains(&(i + 1)));
+    let stroke = |i: usize, width: f32, color: Color32| {
+        if highlighted(i) {
+            Stroke::new(
+                width + if view.top || i >= c.index { 0.7 } else { 0. },
+                color.lerp_to_gamma(Color32::WHITE, if i >= c.index { 0.17 } else { 0. }),
+            )
+        } else if focus.is_some() {
+            Stroke::new(width * 0.82, color.lerp_to_gamma(INK, 0.42))
+        } else {
+            Stroke::new(width, color)
+        }
+    };
     let camera = Camera::new(view);
     let mut plane = Rect::NOTHING;
     let mut frame = Rect::NOTHING;
@@ -198,9 +214,12 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
     let cursor = at(&c.moves[c.index]);
     if !view.top {
         let mut segments: Vec<_> = moves.windows(2).enumerate().collect();
-        segments.sort_by_cached_key(|(_, pair)| {
+        segments.sort_by_cached_key(|(i, pair)| {
             let depth = camera.depth(&pair[0]) + camera.depth(&pair[1]);
-            (depth * scale * 2.).round() as i32
+            (
+                highlighted(*i + range.start),
+                (depth * scale * 2.).round() as i32,
+            )
         });
         let mut near = f32::NEG_INFINITY;
         let mut far = f32::INFINITY;
@@ -230,7 +249,11 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
             };
             p.line_segment(
                 [at(a), at(b)],
-                (if travel || future { 1.2 } else { 2.0 }, color),
+                stroke(
+                    i + range.start,
+                    if travel || future { 1.2 } else { 2.0 },
+                    color,
+                ),
             );
         }
         if range.contains(&c.index) {
@@ -256,14 +279,21 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
     } else {
         let radius = scale * c.tool_diameter as f32 / 2.;
         let faint = Color32::from_rgb(63, 86, 105);
-        for sweep in [true, false] {
+        for layer in [None, Some(false), Some(true)] {
+            if layer == Some(true) && focus.is_none() {
+                break;
+            }
             for (i, pair) in c.moves.windows(2).enumerate() {
                 let (a, b) = (&pair[0], &pair[1]);
                 let line = [at(a), at(b)];
                 let cut = b.feed.is_some() && a.z.min(b.z) < 0.;
-                if sweep {
+                if layer.is_none() {
                     if cut && i < c.index {
-                        let fill = Color32::from_rgb(22, 76, 84);
+                        let fill = if focus.is_some() && !highlighted(i) {
+                            Color32::from_rgb(19, 51, 65)
+                        } else {
+                            Color32::from_rgb(22, 76, 84)
+                        };
                         p.line_segment(line, Stroke::new(2. * radius, fill));
                         if i == 0 || a.z >= 0. {
                             p.circle_filled(line[0], radius, fill);
@@ -275,7 +305,7 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
                             p.circle_filled(line[1], radius, fill);
                         }
                     }
-                } else {
+                } else if Some(highlighted(i)) == layer {
                     let color = if i >= c.index {
                         faint
                     } else if !cut {
@@ -285,7 +315,7 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
                     } else {
                         TEAL
                     };
-                    p.line_segment(line, Stroke::new(1.5, color));
+                    p.line_segment(line, stroke(i, 1.5, color));
                 }
             }
         }
@@ -402,7 +432,7 @@ mod tests {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))),
                     ..Default::default()
                 },
-                |ui| draw(ui, job),
+                |ui| draw(ui, job, 0),
             );
             output.textures_delta.clear();
             output.shapes.iter().any(|s|matches!(&s.shape,Shape::Circle(circle) if circle.fill==Color32::from_rgb(22,76,84)))
@@ -424,6 +454,65 @@ mod tests {
         for factor in [2., 100., 0.0001] {
             view.zoom_at(cursor, factor);
             assert_eq!(view.pan + work * view.zoom, cursor);
+        }
+    }
+
+    #[test]
+    fn focus_moves_between_bores_without_seeking_or_colouring_future_cuts() {
+        let program =
+            serde_json::from_str(include_str!("../../../examples/part.kerfplot")).unwrap();
+        let mut job = Inspection::build(&program).unwrap();
+        let ctx = Context::default();
+        let render = |job: &mut Inspection, selected| {
+            let mut frame = ctx.run_ui(
+                RawInput {
+                    time: Some(0.),
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))),
+                    ..Default::default()
+                },
+                |ui| draw(ui, job, selected),
+            );
+            frame.textures_delta.clear();
+            let mut brightness = [0_u8; 2];
+            let mut cursor = None;
+            for item in frame.shapes {
+                match item.shape {
+                    Shape::LineSegment {
+                        points: [a, b],
+                        stroke,
+                    } if a.distance(b) < 6.
+                        && a.y > 100.
+                        && a.y < 490.
+                        && (a.x - 400.).abs() > 180. =>
+                    {
+                        let k = usize::from(a.x > 400.);
+                        let color = stroke.color;
+                        if job.index == 0 {
+                            assert!(color.r() <= color.g() && color.g() <= color.b());
+                        }
+                        brightness[k] = brightness[k].max(color.g());
+                    }
+                    Shape::Circle(circle) if circle.stroke.color == GOLD => {
+                        cursor = Some(circle.center)
+                    }
+                    _ => {}
+                }
+            }
+            (brightness, cursor.unwrap())
+        };
+        for top in [false, true] {
+            job.view.top = top;
+            for index in [0, job.moves.len() - 1] {
+                job.seek(index);
+                let (left, cursor) = render(&mut job, 0);
+                let (right, after) = render(&mut job, 1);
+                assert!(
+                    left[0] > right[0] && right[1] > left[1],
+                    "{top} {index} {left:?} {right:?}"
+                );
+                assert_eq!(cursor, after);
+                assert_eq!(job.index, index);
+            }
         }
     }
 }

@@ -16,7 +16,12 @@ part. Save it under a new name to keep the original.
 Set the cutter diameter and clearance for the whole part. Choose **Add
 operation** to insert a bore, grid, M4 recess, slot, facing or wasteboard
 cut. New operations use the experimental A350 200 W feed preset.
-Select a row to edit it. X and Y position the operation's local origin
+Select a row to edit it. In a part with several operations, the selected
+path appears brighter and thicker in 3D and top view. Selection leaves the
+playback position alone. Upcoming moves stay grey until the cutter reaches
+them. **Isolate current cut** follows playback, regardless of selection.
+
+X and Y position the operation's local origin
 relative to work zero. All depths refer to the same Z zero. If you face
 the surface first, include the removed material in later depths.
 

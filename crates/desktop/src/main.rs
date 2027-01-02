@@ -19,6 +19,7 @@ struct Inspection {
     clearance: f64,
     depth: f64,
     moves: Vec<Motion>,
+    operations: Vec<std::ops::Range<usize>>,
     bounds: Rect,
     index: usize,
     playing: bool,
@@ -27,7 +28,7 @@ struct Inspection {
 
 impl Inspection {
     fn build(program: &Program) -> Result<Self, String> {
-        let moves = kerfplot_output::compile(program)?.into_moves();
+        let (moves, operations) = kerfplot_output::compile(program)?.into_parts();
         let mut bounds = Rect::NOTHING;
         for m in &moves {
             bounds.extend_with(viewport::point(m));
@@ -43,6 +44,7 @@ impl Inspection {
                 .fold(0., f64::max),
             index: moves.len() - 1,
             moves,
+            operations,
             bounds,
             playing: false,
             view: View::default(),
@@ -238,7 +240,7 @@ impl Desktop {
             });
         CentralPanel::no_frame()
             .frame(Frame::new().fill(INK))
-            .show(ui, |ui| viewport::draw(ui, c));
+            .show(ui, |ui| viewport::draw(ui, c, self.selected));
     }
 }
 impl eframe::App for Desktop {
