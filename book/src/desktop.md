@@ -35,6 +35,7 @@ saved copy in the terminal, run `kerfplot job check job.json` with its path.
 
 ## Follow the cutter
 
+The view controls sit inside the preview, above the path.
 The inspector opens in **3D**. Drag to orbit, Shift-drag to pan and
 scroll to zoom around the pointer. **Fit view** centres the path at the
 current angle. **Reset** restores the original camera and zoom.

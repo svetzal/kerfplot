@@ -223,10 +223,7 @@ impl Desktop {
                 ui.horizontal(|ui| {
                     ui.heading("Kerfplot");
                     self.toolbar(ui);
-                    ui.separator();
-                    self.current.view.controls(ui);
                 });
-                self.current.view.options(ui);
                 if let Some(e) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, e);
                 }
@@ -359,6 +356,25 @@ mod tests {
             frame
         };
         let frame = render(&mut app);
+        let label_position = |label: &str| {
+            frame
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    Shape::Text(t) if t.galley.text() == label => Some((t.pos, shape.clip_rect)),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("Missing {label}"))
+        };
+        let (toolbar, _) = label_position("Edit job");
+        let (legend, canvas) = label_position("CUT");
+        for label in ["3D", "Top", "Fit view", "Reset", "Isolate current cut"] {
+            let (pos, _) = label_position(label);
+            assert!(
+                canvas.x_range().contains(pos.x) && pos.y > toolbar.y && pos.y < legend.y,
+                "{label} outside viewport header {pos:?} {toolbar:?} {legend:?} {canvas:?}"
+            );
+        }
         assert!(
             frame
                 .shapes

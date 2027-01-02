@@ -26,7 +26,7 @@ impl Default for View {
     }
 }
 impl View {
-    pub fn controls(&mut self, ui: &mut Ui) {
+    fn controls(&mut self, ui: &mut Ui) {
         if ui.selectable_label(!self.top, "3D").clicked() {
             self.top = false;
             self.fit();
@@ -41,22 +41,15 @@ impl View {
         if ui.button("Reset").clicked() {
             *self = Self::default();
         }
-    }
-    pub fn options(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            if self.top {
-                ui.weak("Drag to pan   /   Scroll to zoom");
-            } else {
-                if ui
-                    .checkbox(&mut self.isolate, "Isolate current cut")
-                    .changed()
-                {
-                    self.fit();
-                }
-                ui.separator();
-                ui.weak("Drag to orbit   /   Shift-drag to pan   /   Scroll to zoom");
+        if !self.top {
+            ui.separator();
+            if ui
+                .checkbox(&mut self.isolate, "Isolate current cut")
+                .changed()
+            {
+                self.fit();
             }
-        });
+        }
     }
     fn fit(&mut self) {
         self.pan = Vec2::ZERO;
@@ -129,6 +122,15 @@ fn cut_range(moves: &[Motion], index: usize) -> std::ops::Range<usize> {
 }
 
 pub fn draw(ui: &mut Ui, c: &mut Inspection) {
+    Frame::new()
+        .inner_margin(Margin::symmetric(14, 8))
+        .fill(INK)
+        .show(ui, |ui| {
+            *ui.visuals_mut() = Visuals::dark();
+            ui.visuals_mut().selection.bg_fill = Color32::from_rgb(23, 98, 100);
+            ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::from_rgb(37, 57, 75);
+            ui.horizontal_wrapped(|ui| c.view.controls(ui));
+        });
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::drag());
     let p = ui.painter_at(rect);
     let view = &mut c.view;
@@ -308,6 +310,19 @@ pub fn draw(ui: &mut Ui, c: &mut Inspection) {
             Color32::WHITE,
         );
     }
+    let hint = if view.top {
+        "Drag to pan    /    Scroll to zoom"
+    } else {
+        "Drag to orbit    /    Shift-drag to pan    /    Scroll to zoom"
+    };
+    let text = p.layout_no_wrap(
+        hint.to_owned(),
+        FontId::proportional(14.),
+        Color32::from_rgb(175, 195, 211),
+    );
+    let at = rect.right_bottom() - text.size() - vec2(14., 10.);
+    p.rect_filled(Rect::from_min_size(at, text.size()).expand(5.), 4., INK);
+    p.galley(at, text, Color32::WHITE);
     p.rect_filled(rect.with_max_y(rect.top() + 38.), 0., INK);
     for (i, (label, color)) in [
         ("CUT", TEAL),
